@@ -32,7 +32,9 @@ void RegisterKnifeIcon();
 void RegisterPerfectDodge();
 void RegisterShellReload();
 void RegisterEnvExec();
+void RegisterGunFinisher();
 void RegisterPerCharacterMelee();
+void RegisterRe6Characters();
 void RegisterSwapFeatures();
 void RegisterCameraFeatures();
 void RegisterInventory();
@@ -59,8 +61,14 @@ void RegisterJillDevice();
 void RegisterForcedDeath();
 void RegisterRocketCatch();
 void RegisterMeleeTuning();
+void RegisterDualPistols();
+void RegisterWhetstone();
+void RegisterNewWeapons();
+void RegisterCustomModels();
+void RegisterRe9Reticle();
 
 void RegisterAll() {
+    settings::InstallDefaults();  // a first install starts with the release's settings (the features read their ini files as they register)
     RegisterPlayerFeatures();
     RegisterAmmo();
     RegisterPatchFeatures();
@@ -92,6 +100,7 @@ void RegisterAll() {
     RegisterForcedDeath();
     RegisterRocketCatch();
     RegisterMeleeTuning();
+    RegisterDualPistols();
     RegisterDiagnostics();
     bodycut::RegisterFeatures();
     RegisterActionLog();
@@ -107,7 +116,13 @@ void RegisterAll() {
     RegisterPerfectDodge();
     RegisterShellReload();
     RegisterEnvExec();
-    RegisterPerCharacterMelee();  // last: it copies the melee swap page's options per character
+    RegisterGunFinisher();
+    RegisterWhetstone();
+    RegisterNewWeapons();
+    RegisterRe9Reticle();
+    RegisterCustomModels();  // after its users: its restore releases the models last
+    RegisterRe6Characters();  // re6_chars.cpp: the imported characters (the public build without RE9's and RE4 remake's)
+    RegisterPerCharacterMelee();  // last: it copies the melee swap page's and the Combat page's options per character
 }
 }
 
@@ -139,6 +154,7 @@ void Breadcrumb(const char* text) {
 DWORD WINAPI UnloadWatcher(LPVOID event) {
     WaitForSingleObject(event, INFINITE);
     LOG("unload requested");
+    settings::Backup("unload");
     // Not during a borrowed move (player.cpp: its leftovers on the accessories are put back at its end; user, 2026-11-06:
     // a reload during Wesker's guard left the sheath through the harness until a room change): 10 s at most.
     if (features::AccessoryRestorePending()) {
