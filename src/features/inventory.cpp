@@ -10,6 +10,7 @@
 #include <imgui.h>
 #include <MinHook.h>
 #include "ui/sliders.hpp"
+#include "features/settings_rows.hpp"
 
 #include <cstdint>
 #include <cstdio>
@@ -25,6 +26,12 @@
 #include <vector>
 
 namespace features {
+bool Player2Local();  // player.cpp: a person plays player 2 on this computer (local co-op)
+const char* NewWeaponArchive(uint16_t id);  // new_weapons.cpp: a new weapon's base knife archive (nullptr: not a new weapon)
+bool IsNewWeapon(uint16_t id);              // new_weapons.cpp: other games' melee weapons, knives for the trainer
+const char* NewWeaponLabel(uint16_t id);    // new_weapons.cpp: the active weapon of a shared id (the axes or two RE4 Remake knives)
+uint16_t PlayerHeldItem(uintptr_t player);  // knife.cpp
+bool SetDualUnit(uintptr_t unit);           // player.cpp: the dual pistols' left-hand copy (research)
 uint32_t ActorCharacterInfo(void* actor);  // swaps.cpp: (character << 8) | costume
 bool EnsurePlayerRequestHook();            // action_log.cpp: the players' RequestAction (knife slot "Rien")
 bool HoldsInventoryKnife(uintptr_t player); // below: a knife from the inventory in hand
@@ -40,6 +47,8 @@ bool SetSheathPlace(int playerIndex, int place, uint16_t id, bool activate);  //
 void TickSheathCheckpoint();                // below: the sheath follows the checkpoints
 bool OrganiserOpen();                       // knife_icon.cpp: the Organiser screen shown
 bool KnifeStoryMode();                      // knife_icon.cpp: not the Mercenaries
+bool EnsureMagazineCapHook();               // fire_rate.cpp: the capacity getter hooked
+void DrawMercLoadouts();                    // below: the imported characters' Mercenaries loadouts
 bool SheathFileApplied();                   // knife_icon.cpp: the places at the last quit given back (or none)
 void KnifeUnitsSnapshot(float (&places)[2][5], float (&inv)[2][9]);              // knife_icon.cpp
 void KnifeUnitsRestore(int i, const float (&places)[2][5], const float (&inv)[2][9]);  // knife_icon.cpp
@@ -58,13 +67,20 @@ const ItemName kItems[] = {
 };
 // Items the message file does not name (gen_item_table.py skips them): Barry's Samurai Edge, a Mercenaries Reunion
 // weapon (uWp12, "(dummy_wp12)"; user 2026-10-27: to give it in the story too). Wesker's (0x0129) is named.
-const ItemName kExtraItems[] = { { 0x0112, "Armes", "Samurai Edge (Barry)" } };
+const ItemName kExtraItems[] = { { 0x0112, "Armes", "Samurai Edge (Barry)" },
+                                  // new_weapons.cpp's items (other games' melee weapons on free lines of the weapon tables)
+                                  { 0x0118, "Armes", "Hachette de Leon (RE9)" },
+                                  { 0x0128, "Armes", "Mortal Edge (HUNK, RE9)" },
+                                  { 0x012A, "Armes", "Couteau de combat (Leon, RE4 Remake)" },
+                                  { 0x012B, "Armes", "Couteau de cuisine (RE4 Remake)" },
+                                  { 0x0143, "Armes", "Couteau de botte (RE4 Remake)" } };
 
 // Weapons listed by kind (user, 2026-10-27: Wesker's Samurai Edge was far from the other handguns): melee, handguns,
 // machine guns and rifles, shotguns, magnums, sniper rifles, launchers and the rest, thrown ones.
 int WeaponGroup(uint16_t id) {
     switch (id) {
-    case 0x0100: case 0x0101: case 0x010E: case 0x0122: case 0x0123: case 0x0124: case 0x0137: return 0;
+    case 0x0100: case 0x0101: case 0x010E: case 0x0122: case 0x0123: case 0x0124: case 0x0137: case 0x0118: case 0x0128:
+    case 0x012A: case 0x012B: case 0x0143: return 0;
     case 0x0102: case 0x0110: case 0x0111: case 0x0112: case 0x011E: case 0x011F: case 0x0129: return 1;
     case 0x0103: case 0x0109: case 0x0113: case 0x011D: return 2;
     case 0x0104: case 0x0116: case 0x0117: case 0x0119: return 3;
@@ -257,7 +273,7 @@ constexpr ItemDependencies kItemDependencies[] = {
     { 0x0119, { 0x0203 } }, { 0x011A, { 0x0209 } }, { 0x011B, { 0x0209 } }, { 0x011C, { 0x0204 } },
     { 0x011D, { 0x0202 } }, { 0x011E, { 0x0201 } }, { 0x011F, { 0x0201 } }, { 0x0120, { 0x0204 } },
     { 0x0125, { 0x0206 } }, { 0x0126, { 0x0207 } }, { 0x0127, { 0x0208 } }, { 0x0128, { 0x0201 } },
-    { 0x0129, { 0x0201 } }, { 0x012A, { 0x0202 } }, { 0x012C, { 0x014A } }, { 0x012F, { 0x0149, 0x0185 } },
+    { 0x0129, { 0x0201 } }, { 0x012C, { 0x014A } }, { 0x012F, { 0x0149, 0x0185 } },
     { 0x0131, { 0x014B } }, { 0x0134, { 0x013F } }, { 0x0135, { 0x014C } }, { 0x0138, { 0x0144 } },
     { 0x0139, { 0x020E } }, { 0x013A, { 0x020F } }, { 0x013B, { 0x0210 } }, { 0x0152, { 0x0181 } },
     { 0x0156, { 0x0203, 0x0187 } }, { 0x015D, { 0x0202, 0x0184 } }, { 0x0160, { 0x015F } }, { 0x0161, { 0x0165 } },
@@ -268,7 +284,8 @@ constexpr ItemDependencies kItemDependencies[] = {
 };
 
 void ArchiveName(uint16_t id, char (&name)[16]) {
-    if ((id >> 8) == 1) std::snprintf(name, sizeof(name), "uWp%02x", id & 0xFF);
+    if (const char* base = NewWeaponArchive(id)) std::snprintf(name, sizeof(name), "%s", base);
+    else if ((id >> 8) == 1) std::snprintf(name, sizeof(name), "uWp%02x", id & 0xFF);
     else std::snprintf(name, sizeof(name), "uIt%04x", id);
 }
 
@@ -384,6 +401,103 @@ bool RemoveItem(uintptr_t player, int record) {
     return true;
 }
 
+// ---- Dual pistols, research (user, 2026-11-12: "duplicate Chris's weapon model for the left hand"): a hidden copy of the item in hand made
+// by the game's AddItem at grid "none" (0xD: no case of the inventory), its own unit drawn in player 1's left hand by player.cpp's
+// coordinate hook (SetDualUnit); removed by the second test action (and at the trainer's unload).
+int g_dualRecord = -1;  // render thread
+
+// A hidden copy's record removed (grid "none" only: never a record of the inventory the index may hold now). Shared by the dual pistols'
+// left gun and the tactical reload's second magazine (shell_reload.cpp).
+bool RemoveHiddenCopy(uintptr_t player, int record) {
+    if (record < 0 || !HasItemManager(player)) return false;
+    uint32_t grid = 0;
+    if (!mem::Read(player + kItemManager + 4 + 0x30u * record + 0x18, grid) || grid != 0xD) {
+        LOG("hidden copy: record %d is no longer a copy (grid %X): left alone", record, grid);
+        return false;
+    }
+    const bool removed = RemoveItem(player, record);
+    LOG("hidden copy: record %d %s", record, removed ? "removed" : "not removed");
+    return removed;
+}
+
+int MakeHiddenCopy(uintptr_t player, uint16_t id, uintptr_t* unitOut);
+
+bool DualTestRemove() {
+    SetDualUnit(0);
+    const uintptr_t player = actors::Player(0);
+    const bool removed = g_dualRecord >= 0 && RemoveHiddenCopy(player, g_dualRecord);
+    g_dualRecord = -1;
+    return removed;
+}
+
+bool DualTestMake() {
+    const uintptr_t player = actors::Player(0);
+    if (!HasItemManager(player)) return false;
+    if (g_dualRecord >= 0) DualTestRemove();
+    const uint16_t id = PlayerHeldItem(player);
+    if (!id) {
+        LOG("dual research: no item in hand");
+        return false;
+    }
+    uintptr_t unit = 0;
+    g_dualRecord = MakeHiddenCopy(player, id, &unit);
+    return g_dualRecord >= 0 && unit && SetDualUnit(unit);
+}
+
+// A hidden copy of item `id` for `player`: the game's AddItem at grid "none" (0xD: no case of the inventory), its own unit (drawn only
+// where a hook draws it). Returns its record (-1: failed) and its unit.
+int MakeHiddenCopy(uintptr_t player, uint16_t id, uintptr_t* unitOut) {
+    if (unitOut) *unitOut = 0;
+    if (!id || !HasItemManager(player) || !LoadItemResources(id)) {
+        LOG("hidden copy: item %04X not made", id);
+        return -1;
+    }
+    // AddItem needs a free case of the grid even for "none" (2026-11-13: "AddItem 0102 at grid none failed" with the nine cases used):
+    // then one record of the grid (not the item in hand) lends its case for the call, its grid put back right after.
+    uintptr_t lender = 0;
+    uint32_t lenderGrid = 0xD;
+    if (FreeGridPosition(player) < 0) {
+        uintptr_t held = 0;
+        mem::Read(player + 0x2634, held);
+        for (int k = 0; k < kItemRecords && !lender; ++k) {
+            const uintptr_t r = player + kItemManager + 4 + 0x30 * k;
+            uint8_t inUse = 0;
+            uint32_t grid = 0xD;
+            uintptr_t unit = 0;
+            if (mem::Read(r + 0x29, inUse) && inUse && mem::Read(r + 0x18, grid) && grid < 9 && mem::Read(r + 0x2C, unit) && (!unit || unit != held)) {
+                lender = r;
+                lenderGrid = grid;
+            }
+        }
+        if (lender) mem::Write<uint32_t>(lender + 0x18, 0xD);
+    }
+    void* const item = CallAddItem(player, id, -1, 0xD);
+    if (lender) {
+        mem::Write<uint32_t>(lender + 0x18, lenderGrid);
+        LOG("hidden copy: the grid was full, case %u lent for the copy", lenderGrid);
+    }
+    const uintptr_t first = player + kItemManager + 4;
+    if (!item || reinterpret_cast<uintptr_t>(item) < first) {
+        LOG("hidden copy: AddItem %04X at grid none failed (%p)", id, item);
+        return -1;
+    }
+    const int record = static_cast<int>((reinterpret_cast<uintptr_t>(item) - first) / 0x30);
+    uintptr_t unit = 0, parent = 0;
+    uint32_t joint = 0, grid = 0;
+    mem::Read(reinterpret_cast<uintptr_t>(item) + 0x2C, unit);
+    mem::Read(reinterpret_cast<uintptr_t>(item) + 0x18, grid);
+    // AddItem took a free case anyway (logged 2026-11-13: grid 4 for a handgun): out of the inventory's cases (0xD "none") afterwards.
+    if (grid != 0xD) mem::Write<uint32_t>(reinterpret_cast<uintptr_t>(item) + 0x18, 0xD);
+    if (unit) {
+        mem::Read(unit + 0x18, parent);
+        mem::Read(unit + 0x1C, joint);
+    }
+    LOG("hidden copy: %04X made, record %d (grid %X), unit %08X (parent %08X joint %u)", id, record, grid, static_cast<unsigned>(unit),
+        static_cast<unsigned>(parent), joint);
+    if (unitOut) *unitOut = unit;
+    return record;
+}
+
 // Removes the first record holding this item (grid cases only, never the weapon in hand).
 bool RemoveItemById(int playerIndex, uint16_t id) {
     const uintptr_t player = actors::Player(playerIndex);
@@ -482,7 +596,7 @@ int RecordMagazine(uintptr_t player, uintptr_t record) {
 }
 
 bool KnifeSlotWeapon(uint16_t id) {
-    if (FirstKnifeSlotWeapon(id) || SingleUse(id)) return true;
+    if (FirstKnifeSlotWeapon(id) || SingleUse(id) || IsNewWeapon(id)) return true;
     switch (id) {
     case 0x0103: case 0x0109: case 0x0113: case 0x011D:                          // machine guns, rifles
     case 0x0104: case 0x0116: case 0x0117:                                        // shotguns
@@ -708,7 +822,9 @@ bool ApplyKnifeChoice(int playerIndex, bool quiet = false) {
     return ok;
 }
 
-bool IsKnife(uint32_t id) { return id == 0x0101 || id == 0x010E || id == 0x0123 || id == 0x0124; }
+bool IsKnife(uint32_t id) {
+    return id == 0x0101 || id == 0x010E || id == 0x0123 || id == 0x0124 || IsNewWeapon(static_cast<uint16_t>(id));
+}
 
 // The level loader only loads the archives of the items held: with another weapon in the knife slot, Chris's own
 // knife (uWp01) was not loaded, and chapter 3-3 still asked for its model at start: "Failed open file
@@ -986,7 +1102,8 @@ void PutKnifeAway(int playerIndex, uintptr_t player) {
     static DWORD asked[2] = {};
     uint32_t action = 0;
     uintptr_t vtable = 0, fn = 0;
-    if (!mem::Read(player + 0x10E0, action) || (action != 0x22 && action != 0x23 && action != 0x25 && action != 0x27)) return;
+    // From the knife aim's loop only (user, 2026-11-12: a knife broken by its own blow cut the blow): its draw, blow and stab end first.
+    if (!mem::Read(player + 0x10E0, action) || action != 0x23) return;
     const DWORD now = GetTickCount();
     if (now - asked[playerIndex] < 300 || !mem::Read(player, vtable) || !mem::Read(vtable + 0xDC, fn) || !fn) return;
     asked[playerIndex] = now;
@@ -1095,10 +1212,27 @@ void UpdateKnifeSlots() {
             PlaceKnife(i, player, item, static_cast<uint16_t>(current));
         FixBackWeapon(i, player);
         if (SingleUseUsedUp(i, player, item, static_cast<uint16_t>(current))) continue;
-        if (KnifeUnusable(i) || slot.sheathPending) PutKnifeAway(i, player);  // its change waits for it
+        // The knife aim's loop with nothing in hand for 300 ms (user, 2026-11-17: stuck in the throw's pose after the sheath's last
+        // grenade, his knife put in the slot during the throw): put away.
+        {
+            static ULONGLONG emptyAimSince[2] = {};
+            uint32_t action = 0;
+            uintptr_t held = 0;
+            if (mem::Read(player + 0x10E0, action) && action == 0x23 && mem::Read(player + 0x2634, held) && !held) {
+                if (!emptyAimSince[i]) emptyAimSince[i] = now;
+                else if (now - emptyAimSince[i] > 300) {
+                    LOG("knife slot: player %d in the knife aim with nothing in hand", i + 1);
+                    PutKnifeAway(i, player);
+                }
+            } else {
+                emptyAimSince[i] = 0;
+            }
+        }
+        // Not a broken main knife (user, 2026-11-12: aimed with to be repaired - its attack alone refused, KnifeSlotEmptyRefuses).
+        if ((KnifeUnusable(i) && !SheathKnifeBroken(i)) || slot.sheathPending) PutKnifeAway(i, player);  // its change waits for it
         // "Par défaut": any knife is fine (each character has its own); another weapon left in the slot by a
         // previous choice, or kept by an autosave, is replaced by the character's knife. The sheath's second knife wins.
-        const bool isKnife = current == 0x0101 || current == 0x010E || current == 0x0123 || current == 0x0124;
+        const bool isKnife = IsKnife(current);
         const uint16_t second = ActiveSecond(i);
         const bool wanted = slot.sheathPending ? current == KnifeChoiceItem(i, player)
                             : second ? current == second
@@ -1204,11 +1338,12 @@ bool EnsureAmmoInfiniteHook() {
 // uWp23 holds Chris's motions, uWp24 Sheva's) and two pairs of herbs. Lists showed four "Couteau" and only the first
 // could be picked (user, 2026-10-14): every label is made unique.
 std::string DisplayName(uint16_t id, const char* name) {
+    if (const char* label = NewWeaponLabel(id)) return label;
     switch (id) {
-    case 0x0101: return "Couteau (Chris)";
+    case 0x0101: return "Machette (Chris)";
     case 0x010E: return "Couteau (Sheva)";
-    case 0x0123: return "Couteau (Chris, variante)";
-    case 0x0124: return "Couteau (Sheva, variante)";
+    case 0x0123: return "Couteau BSAA (Chris)";
+    case 0x0124: return "Poignard (Sheva)";
     // Two Samurai Edges (user, 2026-10-27): Barry's (Mercenaries Reunion: uWp12, "(dummy_wp12)" in the message file,
     // the inventory shows "Samurai Edge") and Wesker's.
     case 0x0112: return "Samurai Edge (Barry)";
@@ -1479,7 +1614,7 @@ bool EnsureMergeHooks() {
 }
 
 std::string ItemLabel(uint16_t id) {
-    for (const ItemName& item : kItems)
+    for (const ItemName& item : AllItems())  // the message file's names and kExtraItems (Barry's gun, the other games' weapons)
         if (item.id == id) return DisplayName(item.id, item.name);
     if (std::string named = DisplayName(id, nullptr); !named.empty()) return named;  // a DLC weapon without its name
     char buf[32];
@@ -1505,12 +1640,18 @@ void DrawInventoryEditor() {
     ImGui::RadioButton(i18n::Tr("Joueur 2"), &g_editPlayer, 1);
     ImGui::SameLine();
     ImGui::RadioButton(i18n::Tr("Général"), &g_editPlayer, 2);
+    ImGui::SameLine();
+    ImGui::RadioButton(i18n::Tr("Mercenaries par personnage"), &g_editPlayer, 3);
     ImGui::BeginChild("##scroll", ImVec2(0, 0), ImGuiChildFlags_None);
     DrawInventoryPage();
     ImGui::EndChild();
 }
 
 void DrawInventoryPage() {
+    if (g_editPlayer == 3) {  // the imported characters' Mercenaries loadouts (user, 2026-12-01)
+        DrawMercLoadouts();
+        return;
+    }
     if (g_editPlayer == 2) {
         DrawOptions("Inventaire");
         ImGui::SeparatorText(i18n::Tr("Étui (emplacement couteau)"));
@@ -1564,7 +1705,7 @@ void DrawInventoryPage() {
             else if (row.position == 9) ImGui::TextUnformatted(i18n::Tr("Couteau"));
             else ImGui::TextDisabled("-");
             ImGui::TableSetColumnIndex(1);
-            ImGui::TextUnformatted(ItemLabel(static_cast<uint16_t>(id)).c_str());
+            ImGui::TextUnformatted(i18n::Tr(ItemLabel(static_cast<uint16_t>(id))).c_str());
             ImGui::TableSetColumnIndex(2);
             int value = static_cast<int>(count);
             ImGui::SetNextItemWidth(90 * scale);
@@ -1593,10 +1734,11 @@ void DrawInventoryPage() {
     ImGui::TextUnformatted(i18n::Tr("Ajouter un objet :"));
     if (g_addChoice < 0 || g_addChoice >= static_cast<int>(g_giveChoices.size())) g_addChoice = 0;
     ImGui::SetNextItemWidth(300 * scale);
-    if (ImGui::BeginCombo("##add", g_giveChoices.empty() ? "" : g_giveChoices[g_addChoice].c_str(), ImGuiComboFlags_HeightLarge)) {
+    if (ImGui::BeginCombo("##add", g_giveChoices.empty() ? "" : i18n::TrPair(g_giveChoices[g_addChoice]).c_str(),
+                          ImGuiComboFlags_HeightLarge)) {
         for (int k = 0; k < static_cast<int>(g_giveChoices.size()); ++k) {
             ImGui::PushID(k);
-            if (ImGui::Selectable(g_giveChoices[k].c_str(), k == g_addChoice)) g_addChoice = k;
+            if (ImGui::Selectable(i18n::TrPair(g_giveChoices[k]).c_str(), k == g_addChoice)) g_addChoice = k;
             ImGui::PopID();
         }
         ImGui::EndCombo();
@@ -1642,7 +1784,7 @@ void DrawStackTable() {
             ImGui::PushID(k);
             ImGui::TableNextRow();
             ImGui::TableSetColumnIndex(0);
-            ImGui::TextUnformatted(g_stackLabels[k].c_str());
+            ImGui::TextUnformatted(i18n::TrPair(g_stackLabels[k]).c_str());
             ImGui::TableSetColumnIndex(1);
             ImGui::Text("%u", original);
             ImGui::TableSetColumnIndex(2);
@@ -1839,6 +1981,133 @@ bool LoadReunionResources() {
 }
 
 bool LoadWeaponArchive(const char* name) { return LoadArchive(name); }
+// re6_chars.cpp: an archive loaded by LoadArchive given back (its reference released, forgotten): an imported costume no longer worn
+// (user, 2026-11-29: the game crashed with "memory overrun" at the twelfth costume tried in one session - each one stayed loaded).
+bool UnloadWeaponArchive(const char* name) {
+    for (auto it = g_archives.begin(); it != g_archives.end(); ++it) {
+        if (it->first != name) continue;
+        __try {
+            reinterpret_cast<ResReleaseFn>(mem::Rva(0x4F3E0))(it->second, nullptr);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+        }
+        LOG("archive %s released", name);
+        g_archives.erase(it);
+        return true;
+    }
+    return false;
+}
+
+int MagazineOfRecord(uintptr_t record, int getter);  // fire_rate.cpp: a record's magazine (the record's max when bigger)
+
+// arena_crates.cpp: healing wanted (user, 2026-11-23: "only give healing if I have none in the inventory - I got healing in half the crates,
+// so not enough rounds"): none in player 1's inventory (herbs / spray 0x03xx, the healing eggs 0x013C-0x013E) and none lying in the world
+// (sItem [RVA 0xDB2200]'s units, item id +0x1AF6, not a unit of a player's record +0x2C).
+static bool HealingItem(uint16_t id) { return (id >> 8) == 0x03 || (id >= 0x013C && id <= 0x013E); }
+bool HealingWanted() {
+    std::vector<uintptr_t> owned;
+    for (int i = 0; i < 2; ++i) {
+        const uintptr_t p = actors::Player(i);
+        if (!p) continue;
+        for (int k = 0; k < kItemRecords; ++k) {
+            const uintptr_t r = p + kItemManager + 4 + 0x30 * k;
+            uint8_t inUse = 0;
+            uint32_t item = 0;
+            uintptr_t unit = 0;
+            if (!mem::Read(r + 0x29, inUse) || !inUse || !mem::Read(r + 4, item)) continue;
+            if (mem::Read(r + 0x2C, unit) && unit) owned.push_back(unit);
+            if (i == 0 && HealingItem(static_cast<uint16_t>(item & 0xFFFF))) return false;  // player 1 has one
+        }
+    }
+    uintptr_t items = 0, array = 0;
+    uint32_t count = 0;
+    if (mem::Read(reinterpret_cast<uintptr_t>(mem::Rva(0xDB2200)), items) && items && mem::Read(items + 0x24, count) &&
+        mem::Read(items + 0x30, array) && array && count <= 4096)
+        for (uint32_t k = 0; k < count; ++k) {
+            uintptr_t unit = 0;
+            uint16_t id = 0;
+            if (!mem::Read(array + 4 * k, unit) || !unit || !mem::Read(unit + 0x1AF6, id) || !HealingItem(id)) continue;
+            if (std::find(owned.begin(), owned.end(), unit) == owned.end()) return false;  // one lies around, not picked up
+        }
+    return true;
+}
+
+// arena_crates.cpp: the fight on foot against the Ndesu begins (user, 2026-11-23: "look at both players' inventories and if they hold
+// weapons reload them to their full capacity at the fight's start, so I cannot get off and lose for lack of a single round - by their
+// upgrades and sliders"): every gun of both (a weapon with an ammunition item, kItemDependencies) loaded to its magazine - the game's
+// capacity getter VA 0xC4C050 (thiscall(item manager, record): its upgrades; the weapon table's magazine slider through fire_rate.cpp's
+// hook on it when that option is on), the record's count +8.
+static int CapacityOf(uintptr_t player, uintptr_t record) {
+    __try {
+        return reinterpret_cast<int(__fastcall*)(void*, void*, uintptr_t)>(mem::Rva(0x84C050))(reinterpret_cast<void*>(player + kItemManager),
+                                                                                             nullptr, record);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+int FillPlayersMagazines() {
+    int filled = 0;
+    for (int i = 0; i < 2; ++i) {
+        const uintptr_t p = actors::Player(i);
+        if (!p) continue;
+        for (int k = 0; k < kItemRecords; ++k) {
+            const uintptr_t r = p + kItemManager + 4 + 0x30 * k;
+            uint8_t inUse = 0;
+            uint32_t item = 0;
+            if (!mem::Read(r + 0x29, inUse) || !inUse || !mem::Read(r + 4, item)) continue;
+            const uint16_t id = static_cast<uint16_t>(item & 0xFFFF);
+            bool gun = false;
+            for (const ItemDependencies& entry : kItemDependencies)
+                if (entry.id == id)
+                    for (const uint16_t dep : entry.deps) gun = gun || (dep >= 0x0201 && dep <= 0x0210);
+            if (!gun) continue;
+            const int capacity = MagazineOfRecord(r, CapacityOf(p, r));
+            int32_t count = 0;
+            if (capacity <= 0 || !mem::Read(r + 8, count) || count >= capacity) continue;
+            mem::Write<int32_t>(r + 8, capacity);
+            LOG("ndesu on foot: player %d's %04X loaded %d -> %d for the fight", i + 1, id, count, capacity);
+            ++filled;
+        }
+    }
+    return filled;
+}
+
+// arena_crates.cpp: the ammunition a crate gives - one of the players' guns' (a weapon in either inventory, its ammunition item from
+// kItemDependencies), at random, its archive loaded; the amount a usual pickup's.
+bool PickCrateAmmo(uint16_t& ammo, int& amount) {
+    std::vector<uint16_t> found;
+    for (int i = 0; i < 2; ++i) {
+        const uintptr_t p = actors::Player(i);
+        if (!p) continue;
+        for (int k = 0; k < kItemRecords; ++k) {
+            const uintptr_t r = p + kItemManager + 4 + 0x30 * k;
+            uint8_t inUse = 0;
+            uint32_t item = 0;
+            if (!mem::Read(r + 0x29, inUse) || !inUse || !mem::Read(r + 4, item)) continue;
+            const uint16_t id = static_cast<uint16_t>(item & 0xFFFF);
+            for (const ItemDependencies& entry : kItemDependencies) {
+                if (entry.id != id) continue;
+                for (const uint16_t dep : entry.deps)
+                    if (dep >= 0x0201 && dep <= 0x0210 && std::find(found.begin(), found.end(), dep) == found.end()) found.push_back(dep);
+            }
+        }
+    }
+    if (found.empty()) return false;
+    static uint32_t seed = GetTickCount() | 1;
+    seed ^= seed << 13, seed ^= seed >> 17, seed ^= seed << 5;
+    ammo = found[seed % found.size()];
+    switch (ammo) {
+        case 0x0201: amount = 15; break;  // handgun
+        case 0x0202: amount = 30; break;  // machine gun (AK-74, SIG, MP5, VZ61; user: "they come by 30 at least")
+        case 0x0203: amount = 12; break;  // shotgun shells (user: "6 is really few, 10 or 15 at each drop")
+        case 0x0204: amount = 10; break;  // rifle (user, 2026-11-23: rifle 10, magnum 5, grenades 1)
+        case 0x0209: amount = 5; break;   // magnum
+        default: amount = 1; break;       // grenade / launcher rounds
+    }
+    char name[16];
+    ArchiveName(ammo, name);
+    LoadArchive(name);
+    return true;
+}
 
 // action_log.cpp's player request hook: a player whose knife slot is "Rien" does not draw a knife (knife_ready_begin
 // 0x22, knife_ready_begin_from_weapon_ready 0x25, knife_attack 0x27).
@@ -1955,6 +2224,7 @@ uintptr_t ItemRecordAddress(uintptr_t player, int k) {
     return mem::Read(record + 0x29, inUse) && inUse ? record : 0;
 }
 bool IsKnifeItem(uint16_t id) { return IsKnife(id); }
+bool IsSingleUseItem(uint16_t id) { return SingleUse(id); }  // grenades, the mine, the eggs, the rocket launchers
 uint32_t PlayerHeldGrid(uintptr_t player) { return HasItemManager(player) ? HeldGrid(player) : 0xD; }
 
 // The knife from the inventory (grid 0-8) a player uses, its record (0 none): the item in hand if it is one, else the
@@ -1998,9 +2268,14 @@ uint16_t KnifeSlotItem(int playerIndex) {
 
 // No knife to draw (its draws refused, put away, no knife parry nor rescue with it): the slot "Rien" or its knife broken
 // ("Durabilité du couteau": it stays in the sheath, unusable; user 2026-10-27) - unless a knife of the inventory is in use.
+// A broken knife of the inventory in hand too (user, 2026-11-18: only the kitchen and boot knives are thrown away when broken, the others
+// stay to be repaired: aimed with - the reload repairs it - but no attack).
+bool HeldInventoryKnifeBroken(int playerIndex);  // knife_icon.cpp
+bool InventoryKnifeInHand(uintptr_t player);     // knife_icon.cpp: its unit the one held (not the sheath's knife drawn for the knife aim)
 bool KnifeUnusable(int playerIndex) {
     if (playerIndex < 0 || playerIndex > 1) return false;
     const uintptr_t player = actors::Player(playerIndex);
+    if (InventoryKnifeInHand(player)) return HeldInventoryKnifeBroken(playerIndex);
     return (KnifeSlotEmpty(playerIndex) || SheathKnifeBroken(playerIndex)) && !(player && HoldsInventoryKnife(player));
 }
 
@@ -2847,9 +3122,11 @@ bool KnifeSlotEmptyRefuses(uintptr_t player, int action) {
     // The sheath's own draw (the knife aim puts the slot's grid 9 into P+0x2DD8 before its request, RVA 0x77857A) from an
     // empty or broken sheath: refused even with a knife of the inventory equipped (user, 2026-11-05: its exception let the
     // slot's hidden knife be drawn, put away at once, drawn again - a loop).
+    // A broken main knife (the sheath's first place: the others are thrown away when they break) is drawn and aimed with (user,
+    // 2026-11-12: "do not prevent aiming with the knife any more, only its attack - and the parries and knife actions of course -
+    // else the last knife in the sheath cannot be repaired with aim + reload"): its attack 0x27 alone refused (KnifeUnusable below).
     uint32_t asked = 0xD;
-    if ((action == 0x22 || action == 0x25) && i >= 0 && (KnifeSlotEmpty(i) || SheathKnifeBroken(i)) &&
-        mem::Read(player + 0x2DD8, asked) && asked == 9)
+    if ((action == 0x22 || action == 0x25) && i >= 0 && KnifeSlotEmpty(i) && mem::Read(player + 0x2DD8, asked) && asked == 9)
         return true;
     // A sheath change waiting for the weapon in hand to be put away (user, 2026-11-05: from the knife to a firearm in the
     // knife aim, the aim key held drew the old knife again at once, put away again, for 3 s before the change got in):
@@ -2857,11 +3134,1125 @@ bool KnifeSlotEmptyRefuses(uintptr_t player, int action) {
     if ((action == 0x22 || action == 0x25) && i >= 0 && i < 2 && g_knife[i].sheathPending && mem::Read(player + 0x2DD8, asked) &&
         asked == 9)
         return true;
-    return KnifeUnusable(i);
+    if (action == 0x22 || action == 0x25) {  // the aim: refused only with nothing to draw ("Rien", no inventory knife in use)
+        const uintptr_t p = i >= 0 ? actors::Player(i) : 0;
+        return i >= 0 && KnifeSlotEmpty(i) && !(p && HoldsInventoryKnife(p));
+    }
+    // The knife's attack. Why it is refused, logged (user, 2026-11-18: "with an RE4 knife in hand, aiming with the sheath's knife I cannot
+    // attack, only parry" - the knife was not broken).
+    const bool refused = KnifeUnusable(i);
+    if (refused) {
+        static DWORD logged = 0;
+        if (GetTickCount() - logged > 1000) {
+            logged = GetTickCount();
+            const uintptr_t p = i >= 0 ? actors::Player(i) : 0;
+            uintptr_t held = 0;
+            if (p) mem::Read(p + 0x2634, held);
+            LOG("knife attack refused for player %d: slot empty %d, sheath knife broken %d, inventory knife in use %d / in hand %d / broken %d, "
+                "held item %04X (unit %08X), slot item %04X",
+                i + 1, KnifeSlotEmpty(i), SheathKnifeBroken(i), p && HoldsInventoryKnife(p), InventoryKnifeInHand(p), HeldInventoryKnifeBroken(i),
+                p ? PlayerHeldItem(p) : 0, static_cast<unsigned>(held), KnifeSlotItem(i));
+        }
+    }
+    return refused;
 }
 std::string ItemDisplayName(uint16_t id) { return ItemLabel(id); }
+// dual_pistols.cpp: the left hand's hidden copy of the item in hand (made / removed; its record, -1 none).
+bool DualCopyMake() { return DualTestMake(); }
+// shell_reload.cpp: the tactical reload's second magazine (a hidden copy of the handgun in hand, only its magazine drawn).
+int MakeItemCopy(uintptr_t player, uint16_t id, uintptr_t* unit) { return MakeHiddenCopy(player, id, unit); }
+bool RemoveItemCopy(uintptr_t player, int record) { return RemoveHiddenCopy(player, record); }
+// new_weapons.cpp: a path as the game localizes it ("etc\message\mes_item" -> "..._f"), nullptr on a fault.
+const char* LocalizedGamePath(const char* path) {
+    void* sys = nullptr;
+    if (!mem::Read(reinterpret_cast<uintptr_t>(mem::Rva(0xDB2158)), sys) || !sys) return nullptr;
+    __try {
+        return Localize(sys, path);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+// new_weapons.cpp: an item given as the inventory editor gives it.
+bool GiveItemTo(int playerIndex, uint16_t id, int count) { return GiveItem(playerIndex, id, count); }
+
+// new_weapons.cpp: "Haches de RE9..." changed - the lists made at the start (the give list, the knife slots, the stacks) name the shared
+// ids' weapon now in use.
+void RefreshNewWeaponLabels() {
+    const auto label = [](uint16_t id) {
+        for (const ItemName& item : AllItems())
+            if (item.id == id) return std::string(item.category) + " : " + DisplayName(item.id, item.name);
+        return DisplayName(id, nullptr);
+    };
+    Feature* give = Find("inventory.give_choice");
+    for (size_t i = 0; i < g_giveIds.size(); ++i)
+        if (IsNewWeapon(g_giveIds[i])) {
+            if (i + 1 < g_giveChoices.size()) g_giveChoices[i + 1] = label(g_giveIds[i]);
+            if (give && i + 1 < give->choices.size()) give->choices[i + 1] = label(g_giveIds[i]);
+        }
+    for (const char* id : { "inventory.knife_slot_p1", "inventory.knife_slot_p2" })
+        if (Feature* slot = Find(id))
+            for (size_t i = 0; i < g_knifeIds.size() && i < slot->choices.size(); ++i)
+                if (g_knifeIds[i] && IsNewWeapon(g_knifeIds[i])) slot->choices[i] = DisplayName(g_knifeIds[i], nullptr);
+    for (size_t i = 0; i < g_stackIds.size() && i < g_stackLabels.size(); ++i)
+        if (IsNewWeapon(g_stackIds[i])) g_stackLabels[i] = label(g_stackIds[i]);
+}
+bool DualCopyRemove() { return DualTestRemove(); }
+
+void DualCopyForget() {
+    SetDualUnit(0);
+    g_dualRecord = -1;
+}
+int DualCopyRecord() { return g_dualRecord; }
+
+void NdesuDriverTick(bool onFoot);  // ndesu_foot.cpp: the Ndesu's actions chosen on foot (game thread)
+void NdesuKneelWatch(bool inArena, bool onFoot);  // ndesu_foot.cpp: its kneels' cutscenes skipped on foot / after the first
+void ProtectArenaTruck(bool on);    // player.cpp: the truck kept alive while the players fight on foot
+void RegisterNdesuFoot(const char* category);  // ndesu_foot.cpp: its options
+void ArenaCratesTick(bool arenaFoot);           // arena_crates.cpp (game thread)
+void RegisterArenaCrates(const char* category);  // arena_crates.cpp: its option in the Ndesu's category
+void ForceNormalCamera(bool on);  // camera.cpp: the normal camera forced over the turret's animation camera
+bool NormalCameraForced();        // camera.cpp: on foot off a turret (the forced normal camera)
+const char* UnitClassName(uintptr_t object);  // parry.cpp: its DTI class name
+
+// The truck fight's HUD (2026-11-20, user: "the life bar shows the truck's"): one uIdCockpit01 per player, [obj+0x74] the unit whose
+// health it shows (the truck), [obj+0x78] the player (research/ndesu/find_refs.py; its readers VA 0x9FA97A / 0x9FAEB1 / 0x9FB207 /
+// 0x9FB260 / 0x9FB292 only check the unit and read its health +0x1364 / max +0x1366). On foot off the turrets (NormalCameraForced) each
+// player's own: +0x74 = +0x78, written as its health part draws (VA 0x9FA970, thiscall(obj, int) ret 4).
+using CockpitHealthFn = void(__fastcall*)(void* self, void* edx, int arg);
+CockpitHealthFn g_cockpitHealth = nullptr;
+// The HUDs turned to their player, and what they showed (the truck): given back when they are back on the turrets (user, 2026-11-22:
+// "back on the turret the truck's health is not shown again, only the health on foot").
+struct CockpitShown {
+    uintptr_t obj = 0, was = 0;
+};
+CockpitShown g_cockpitShown[4];
+std::mutex g_cockpitShownLock;
+
+void __fastcall HookCockpitHealth(void* self, void* edx, int arg) {
+    const uintptr_t obj = reinterpret_cast<uintptr_t>(self);
+    uintptr_t player = 0, shown = 0;
+    mem::Read(obj + 0x78, player);
+    mem::Read(obj + 0x74, shown);
+    if (NormalCameraForced() && player && (player == actors::Player(0) || player == actors::Player(1))) {
+        // Noted even when already its player's (user, 2026-11-24: a trainer reloaded on foot in the chase - the new instance never knew which
+        // HUD the old one had turned, so the remount left it on the player: no truck HUD, no crosshair).
+        {
+            std::lock_guard lock(g_cockpitShownLock);
+            CockpitShown* free = nullptr;
+            bool known = false;
+            for (CockpitShown& c : g_cockpitShown) {
+                known = known || c.obj == obj;
+                if (!c.obj && !free) free = &c;
+            }
+            if (!known && free) *free = CockpitShown{ obj, shown };
+        }
+        if (shown != player) {
+            mem::Write<uintptr_t>(obj + 0x74, player);
+            LOG("ndesu on foot: the HUD %08X shows its player %08X's health (was %08X)", static_cast<unsigned>(obj),
+                static_cast<unsigned>(player), static_cast<unsigned>(shown));
+        }
+    } else if (!NormalCameraForced() && player && shown == player) {
+        // Back on his turret (or a trainer reloaded since he got back on it): his turret's truck shown again.
+        uintptr_t gun = 0, truck = 0;
+        const char* name = nullptr;
+        if (mem::Read(player + 0x18, gun) && gun && mem::Read(gun + 0x18, truck) && truck && (name = UnitClassName(truck)) &&
+            std::strcmp(name, "uOm1304") == 0) {
+            mem::Write<uintptr_t>(obj + 0x74, truck);
+            LOG("ndesu on foot: the HUD %08X shows the truck %08X's health again (its player on his turret)", static_cast<unsigned>(obj),
+                static_cast<unsigned>(truck));
+        }
+    }
+    g_cockpitHealth(self, edx, arg);
+}
+
+bool EnsureCockpitHealthHook() {
+    if (g_cockpitHealth) return true;
+    uint8_t* const target = mem::Rva(0x5FA970);
+    static constexpr uint8_t kExpected[] = { 0x56, 0x8B, 0xF1, 0x8B, 0x0D };
+    if (!mem::IsGameCode(target, sizeof(kExpected)) || std::memcmp(target, kExpected, sizeof(kExpected)) != 0) {
+        LOG("ndesu on foot: unexpected bytes at the truck HUD's health %s", mem::Hex(target, sizeof(kExpected)).c_str());
+        return false;
+    }
+    void* original = nullptr;
+    const MH_STATUS created = MH_CreateHook(target, reinterpret_cast<void*>(&HookCockpitHealth), &original);
+    if ((created != MH_OK && created != MH_ERROR_ALREADY_CREATED) || MH_EnableHook(target) != MH_OK) return false;
+    g_cockpitHealth = reinterpret_cast<CockpitHealthFn>(original);
+    LOG("ndesu on foot: truck HUD health hook installed at %p", target);
+    return true;
+}
+
+// Why the section stays locked on foot (2026-11-21, research/ndesu/snapshot.py, a normal area against the arena on foot): the turret's
+// ride (VA 0xBA27B0, thiscall(turret, player)) sets the player's P+0x2D8C |= 0x4040 (bit 14 refuses the partner calls, VA 0xC68F30) and
+// leaves the camera controller on the turret's callback camera; its own dismount VA 0xBA2840 (thiscall(turret, player, bool keepAction)
+// ret 8: turret +0x18DC &= 0xCE, the player detached from his parent by VA 0xB568F0 (world place kept), his collision moved to him by VA
+// 0xB61880(1, 1), the callback camera released (VA 0x843420 on the controller turret +0x1CA8), VA 0xB5A960(0, 0, 1), P+0x2D8C &= ~0x4040,
+// the player's action 0 unless keepAction, the turret's action 5). The truck uOm1304 calls it for its two turrets (+0x19A4 / +0x19A8,
+// VA 0xADB9D0) when the fight ends. The gates seen on the way, logged by NdesuGateLog: the inventory controller cOpeWepSlot [P+0x2654]
+// runs its state (+0x04: 0 reset, 2 closed, 3 open) only while VA 0xC698B0(player) holds ([[RVA 0xE340A4]+0x10438] & 0x60000000 clear,
+// P+0x2D7C bits 1 / 6 / 8 clear, VA 0xB6A820 can act, P+0x2D8C bit 5 clear, P+0x2D84 bit 0 clear); the HUD uIdCockpit00 [P+0x2640] runs
+// its rings (+0x14 state, +0x1AB shown) only while +0xC3, set each frame by VA 0x9F1020: room 0x6D / 0x64 no, [main+0x1043C] & 0x8000
+// no, [main+0x10438] & 0x60000600 no, [VA 0x768C10()+0x138] no, VA 0x7162D0 (per pad) no, a local live player, P+0x2D7C bit 1 no, the
+// AI no, the camera of its view following the player (VA 0x76C740(ctrl [RVA 0xE3457C], pad, VA 0xC42DD0(merc, pad)))).
+using DismountFn = void(__fastcall*)(void* turret, void* edx, void* player, int keepAction);
+using SyncCollisionFn = void(__fastcall*)(void* player, void* edx, int rebuild, int second);
+static std::atomic<bool> g_ndesuOnFootAsked{ false };
+static std::atomic<ULONGLONG> g_ndesuGatesUntil{ 0 };
+static ULONGLONG g_ndesuGatesNext = 0;
+
+static void NdesuGateLog() {
+    uintptr_t main = 0, merc = 0, camCtrl = 0, view = 0;
+    uint32_t flags34 = 0, flags38 = 0, flags3C = 0;
+    if (!mem::Read(reinterpret_cast<uintptr_t>(mem::Rva(0xE340A4)), main) || !main) return;
+    mem::Read(main + 0x10434, flags34);
+    mem::Read(main + 0x10438, flags38);
+    mem::Read(main + 0x1043C, flags3C);
+    mem::Read(main + 0x1042C, merc);
+    mem::Read(reinterpret_cast<uintptr_t>(mem::Rva(0xE3457C)), camCtrl);
+    uint8_t viewBusy = 0xFF;
+    __try {
+        view = reinterpret_cast<uintptr_t(__fastcall*)(void*, void*)>(mem::Rva(0x368C10))(nullptr, nullptr);
+        if (view) viewBusy = *reinterpret_cast<uint8_t*>(view + 0x138);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        view = 0;
+    }
+    LOG("ndesu gates: main +10434 %08X +10438 %08X +1043C %08X, view %08X +138 %u", flags34, flags38, flags3C, static_cast<unsigned>(view),
+        viewBusy);
+    for (int i = 0; i < 2; ++i) {
+        const uintptr_t p = actors::Player(i);
+        if (!p) continue;
+        uintptr_t parent = 0, ope = 0, hud = 0;
+        uint32_t s7C = 0, s84 = 0, s8C = 0, opeState = 0, ai = 0;
+        uint16_t context = 0;
+        mem::Read(p + 0x18, parent);
+        mem::Read(p + 0x2D7C, s7C);
+        mem::Read(p + 0x2D84, s84);
+        mem::Read(p + 0x2D8C, s8C);
+        mem::Read(p + 0x2DA8, ai);
+        mem::Read(p + 0x364, context);
+        mem::Read(p + 0x2654, ope);
+        mem::Read(p + 0x2640, hud);
+        if (ope) mem::Read(ope + 4, opeState);
+        int canOpen = -1, padBusy = -1, camera = -1;
+        uint8_t c3 = 0xFF, c5 = 0xFF, state = 0xFF, shown = 0xFF, pad = 0xFF;
+        __try {
+            if (ope)
+                canOpen = reinterpret_cast<bool(__fastcall*)(void*, void*, void*)>(mem::Rva(0x8698B0))(
+                    reinterpret_cast<void*>(ope), nullptr, reinterpret_cast<void*>(p)) ? 1 : 0;
+            if (hud) {
+                c3 = *reinterpret_cast<uint8_t*>(hud + 0xC3);
+                c5 = *reinterpret_cast<uint8_t*>(hud + 0xC5);
+                state = *reinterpret_cast<uint8_t*>(hud + 0x14);
+                shown = *reinterpret_cast<uint8_t*>(hud + 0x1AB);
+                pad = *reinterpret_cast<uint8_t*>(hud + 0x1A8);
+                if (view && pad < 4)
+                    padBusy = reinterpret_cast<bool(__fastcall*)(void*, void*, int)>(mem::Rva(0x3162D0))(
+                        reinterpret_cast<void*>(view), nullptr, pad) ? 1 : 0;
+                if (camCtrl && merc && pad < 4) {
+                    const int slot = reinterpret_cast<int(__fastcall*)(void*, void*, int)>(mem::Rva(0x842DD0))(
+                        reinterpret_cast<void*>(merc), nullptr, pad);
+                    camera = reinterpret_cast<bool(__fastcall*)(void*, void*, int, int)>(mem::Rva(0x36C740))(
+                        reinterpret_cast<void*>(camCtrl), nullptr, pad, slot) ? 1 : 0;
+                }
+            }
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            LOG("ndesu gates: player %d, a call faulted", i + 1);
+        }
+        LOG("ndesu gates: P%d parent %08X context %04X ai %u +2D7C %08X +2D84 %08X +2D8C %08X | inventory state %08X can open %d | HUD "
+            "+C3 %u +C5 %u state %u shown %u pad %u, pad busy %d, camera on him %d", i + 1, static_cast<unsigned>(parent), context, ai, s7C,
+            s84, s8C, opeState, canOpen, c3, c5, state, shown, pad, padBusy, camera);
+    }
+}
+
+// Research (user, 2026-11-20: "could the fight against the Ndesu, soft and static in the combat truck, become a fight on foot?"). In its
+// arena (chapter 2-3) the truck uOm1304 stays at one place the whole fight; each player is parented (+0x18, joint +0x1C) to his turret
+// uWp2d / uWp2e, the turret to the truck; his vehicle context +0x364 is only derived every frame from his collisions (VA 0xB7387E).
+// Asking him action 0 alone (diag.request_action) took him off the turret but left him parented: placed by it, under the floor
+// (research/ndesu/getoff_test1.txt). Here, on the game thread, for both players: the turret's own dismount (above; first tries cleared
+// the parent by hand: the section's locks, the camera and a wrong world place for ~4 s stayed), put on the ground where the game itself
+// has them on foot before the fight (the truck's place + (227, -176) / (495, -203) cm, research/ndesu/rec_truck2.txt), the yaw kept,
+// the collision moved to him, a weapon of the grid in hand. To see: whether the game puts them back on the turrets, the Ndesu's attacks.
+static constexpr float kArenaFootOffset[2][2] = { { 227.0f, -176.0f }, { 495.0f, -203.0f } };  // NdesuOnFootNow's places by the truck
+static std::atomic<uintptr_t> g_arenaTruck{ 0 };  // the truck got off (its remount; checked by its class before each use)
+// Its health at the get-off (user, 2026-11-22: "check that the truck's health stays the same at the remount: the damage taken before
+// getting off must stay") - protected on foot (player.cpp ProtectArenaTruck), never raised by the remount.
+static std::atomic<int> g_arenaTruckHealth{ -1 };
+static uint32_t CurrentRoom();  // below
+// Off the turrets during the chase (out of the arena): the truck frozen until they are back on (user, 2026-11-23: "the get-off works in
+// the chase but the truck drives on: its shaking zones' QTE plays, then the zone we were in unloads and I am left in the void, frozen in
+// an aim pose" - "freeze the truck when I get off"). Its speed +0x19F0 (cm/s: 1926 while it ran 19.2 m in a second, read live) held at 0
+// every game frame, its forward action left running.
+static std::atomic<bool> g_chaseOffTruck{ false };
+// It moves by its motion's root (2026-11-23 write trace on its +0x30: the root motion code VA 0x59EAA0 from the layers' loop VA 0x59D0F2;
+// its layer 0 plays motion 0xF90 at speed 1 while it drives): that layer's speed (+0x380 + 0x24) held at 0 too, given back after.
+static float g_truckMotionSpeed = 1.0f;  // game thread
+static uintptr_t g_truckMotionHeld = 0;
+// Still not enough (user: "it leaves again"): the truck is parented (+0x18) to its rail uOm001f (uOmJeepRail), whose layer 0 plays the
+// whole chase's route (motion 2, 2880 frames) on a joint the truck hangs from (read live 2026-11-23). That layer's speed held at 0 too.
+static float g_railMotionSpeed = 1.0f;
+static uintptr_t g_railMotionHeld = 0;
+// Its speed alone did not hold it (user, 2026-11-23: "the truck left again"): its forward action's update (cOmJeepAction_om_act_forward,
+// vtable slot 7, VA 0xADC760, thiscall(action), its truck at +0x18) recomputes it. While they are off, that update is its wait's (VA
+// 0xADC660, the forward update's own first call) and the speed put to 0 after it.
+using JeepActionFn = void(__fastcall*)(void* action, void* edx);
+static JeepActionFn g_jeepForward = nullptr;
+static void __fastcall HookJeepForward(void* action, void* edx) {
+    uintptr_t truck = 0;
+    if (g_chaseOffTruck.load(std::memory_order_relaxed) && mem::Read(reinterpret_cast<uintptr_t>(action) + 0x18, truck) && truck &&
+        truck == g_arenaTruck.load(std::memory_order_relaxed)) {
+        __try {
+            reinterpret_cast<JeepActionFn>(mem::Rva(0x6DC660))(action, nullptr);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+        }
+        mem::Write<float>(truck + 0x19F0, 0.0f);
+        return;
+    }
+    g_jeepForward(action, edx);
+}
+static bool EnsureJeepForwardHook() {
+    if (g_jeepForward) return true;
+    uint8_t* const target = mem::Rva(0x6DC760);
+    static constexpr uint8_t kExpected[] = { 0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF0, 0x81, 0xEC, 0xB4, 0x00, 0x00, 0x00 };
+    if (!mem::IsGameCode(target, sizeof(kExpected)) || std::memcmp(target, kExpected, sizeof(kExpected)) != 0) {
+        LOG("ndesu on foot: the truck's forward update has unexpected bytes %s", mem::Hex(target, sizeof(kExpected)).c_str());
+        return false;
+    }
+    void* original = nullptr;
+    const MH_STATUS created = MH_CreateHook(target, reinterpret_cast<void*>(&HookJeepForward), &original);
+    if ((created != MH_OK && created != MH_ERROR_ALREADY_CREATED) || MH_EnableHook(target) != MH_OK) return false;
+    g_jeepForward = reinterpret_cast<JeepActionFn>(original);
+    LOG("ndesu on foot: the truck's forward update hooked at %p", target);
+    return true;
+}
+// A player on a turret of the combat truck (his parent's parent a uOm1304), in its arena or in the chase before it (user, 2026-11-23: "do
+// not make another option, rename it 'Descente de la tourelle': the same prompt and shortcut during the chase").
+static bool OnTruckTurret(uintptr_t p) {
+    uintptr_t gun = 0, truck = 0;
+    const char* name = nullptr;
+    return p && mem::Read(p + 0x18, gun) && gun && mem::Read(gun + 0x18, truck) && truck && (name = UnitClassName(truck)) &&
+           std::strcmp(name, "uOm1304") == 0;
+}
+static void NdesuOnFootNow() {
+    if (!actors::InGame()) return;
+    static constexpr const float (&kOffset)[2][2] = kArenaFootOffset;
+    bool any = false;
+    for (int i = 0; i < 2; ++i) {
+        const uintptr_t p = actors::Player(i);
+        uintptr_t gun = 0, truck = 0, vtable = 0, fn = 0, turretA = 0, turretB = 0;
+        if (!p || !mem::Read(p + 0x18, gun) || !gun || !mem::Read(gun + 0x18, truck) || !truck) {
+            LOG("ndesu on foot: player %d has no turret parent", i + 1);
+            continue;
+        }
+        float truckPos[3]{}, forward[3]{};
+        if (!mem::SafeRead(reinterpret_cast<void*>(truck + 0xD0), truckPos, sizeof(truckPos)) ||
+            !mem::SafeRead(reinterpret_cast<void*>(p + 0xC0), forward, sizeof(forward)))
+            continue;
+        const float yaw = std::atan2(forward[0], forward[2]);
+        float pos[3] = { truckPos[0] + kOffset[i][0], truckPos[1], truckPos[2] + kOffset[i][1] };
+        // Out of its arena (the chase): beside the truck along its own side axis (its world matrix's x row +0xA0), 2.8 m out, one player
+        // each side (the arena's places are world offsets for its own truck's yaw there).
+        float side[3]{};
+        if (CurrentRoom() != 0x6F && mem::SafeRead(reinterpret_cast<void*>(truck + 0xA0), side, sizeof(side))) {
+            const float len = std::hypot(side[0], side[2]);
+            if (len > 0.01f) {
+                const float out = (i == 0 ? 280.0f : -280.0f) / len;
+                pos[0] = truckPos[0] + side[0] * out;
+                pos[2] = truckPos[2] + side[2] * out;
+            }
+            LOG("ndesu on foot: room %X (not the arena): player %d beside the truck at (%.0f, %.0f)", CurrentRoom(), i + 1, pos[0], pos[2]);
+        }
+        if (g_arenaTruck.exchange(truck) != truck || i == 0) {
+            int16_t health = 0, maximum = 0;
+            mem::Read(truck + 0x1364, health);
+            mem::Read(truck + 0x1366, maximum);
+            g_arenaTruckHealth = health;
+            LOG("ndesu on foot: the truck's health at the get-off %d / %d", health, maximum);
+        }
+        const float quat[4] = { 0.0f, std::sin(yaw * 0.5f), 0.0f, std::cos(yaw * 0.5f) };
+        mem::Read(truck + 0x19A4, turretA);
+        mem::Read(truck + 0x19A8, turretB);
+        bool dismounted = false;
+        if (gun == turretA || gun == turretB) {
+            __try {
+                reinterpret_cast<DismountFn>(mem::Rva(0x7A2840))(reinterpret_cast<void*>(gun), nullptr, reinterpret_cast<void*>(p), 0);
+                dismounted = true;
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                LOG("ndesu on foot: player %d, the turret's dismount faulted", i + 1);
+            }
+        }
+        uintptr_t parentAfter = 0;
+        mem::Read(p + 0x18, parentAfter);
+        LOG("ndesu on foot: player %d on turret %08X (truck turrets %08X / %08X): %s, parent now %08X", i + 1, static_cast<unsigned>(gun),
+            static_cast<unsigned>(turretA), static_cast<unsigned>(turretB), dismounted ? "the turret's dismount" : "no dismount",
+            static_cast<unsigned>(parentAfter));
+        if (!dismounted && mem::Read(p, vtable) && mem::Read(vtable + 0xDC, fn) && fn) {
+            __try {
+                reinterpret_cast<void(__fastcall*)(void*, void*, int, int, int, int, int)>(fn)(reinterpret_cast<void*>(p), nullptr, 0, 0, 0, -1, 0);
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+            }
+        }
+        mem::Write<uintptr_t>(p + 0x18, 0);
+        mem::Write<uint32_t>(p + 0x1C, 0);
+        mem::SafeWrite(reinterpret_cast<void*>(p + 0x30), pos, sizeof(pos));
+        mem::SafeWrite(reinterpret_cast<void*>(p + 0x40), quat, sizeof(quat));
+        // His local (+0x60) and world (+0xA0) matrices too (2026-11-20, the first tries: both players' world place stayed wrong ~4 s,
+        // the matrices rebuilt only when their vehicle context came back on foot): rows x / y / z for the yaw, each row's length (his
+        // scale) kept, the place in the last row.
+        float world[16]{};
+        if (mem::SafeRead(reinterpret_cast<void*>(p + 0xA0), world, sizeof(world))) {
+            auto len = [&](int row) { return std::sqrt(world[row * 4] * world[row * 4] + world[row * 4 + 1] * world[row * 4 + 1] +
+                                                       world[row * 4 + 2] * world[row * 4 + 2]); };
+            const float sx = len(0), sy = len(1), sz = len(2), c = std::cos(yaw), s = std::sin(yaw);
+            const float m[16] = { c * sx, 0.0f, -s * sx, 0.0f, 0.0f, sy, 0.0f, 0.0f, s * sz, 0.0f, c * sz, 0.0f, pos[0], pos[1], pos[2], 1.0f };
+            mem::SafeWrite(reinterpret_cast<void*>(p + 0x60), m, sizeof(m));
+            mem::SafeWrite(reinterpret_cast<void*>(p + 0xA0), m, sizeof(m));
+        }
+        // His collision body to his new place (the dismount's own VA 0xB61880(1, 1), thiscall ret 8): before it, his world place
+        // stayed wrong ~4 s.
+        __try {
+            reinterpret_cast<SyncCollisionFn>(mem::Rva(0x761880))(reinterpret_cast<void*>(p), nullptr, 1, 1);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            LOG("ndesu on foot: player %d, the collision sync faulted", i + 1);
+        }
+        uint32_t equipped = 0xFF;
+        for (int k = 0; k < kItemRecords && equipped == 0xFF; ++k) {
+            const uintptr_t r = p + kItemManager + 4 + 0x30 * k;
+            uint8_t inUse = 0;
+            uint32_t grid = 0xD, item = 0;
+            if (mem::Read(r + 0x29, inUse) && inUse && mem::Read(r + 0x18, grid) && grid <= 8 && mem::Read(r + 4, item) &&
+                (item & 0xFFFF) >= 0x0100 && (item & 0xFFFF) < 0x0140 && !((item & 0xFFFF) >= 0x012C && (item & 0xFFFF) <= 0x0131) &&
+                EquipGrid(p, grid))
+                equipped = grid;
+        }
+        // No weapon in the grid (user, 2026-11-20: Sheva, her weapons taken out in solo, "is on the ground but plays her turret pose,
+        // seated, both arms out" - her turret 0x012E still in hand): the bare hands (the record of item 0x0100, its cell 11).
+        for (int k = 0; k < kItemRecords && equipped == 0xFF; ++k) {
+            const uintptr_t r = p + kItemManager + 4 + 0x30 * k;
+            uint8_t inUse = 0;
+            uint32_t grid = 0xD, item = 0;
+            if (mem::Read(r + 0x29, inUse) && inUse && mem::Read(r + 4, item) && (item & 0xFFFF) == 0x0100 && mem::Read(r + 0x18, grid) &&
+                EquipGrid(p, grid))
+                equipped = grid;
+        }
+        LOG("ndesu on foot: player %d off turret %08X (truck %08X), at (%.0f %.0f %.0f) yaw %.0f, cell %u in hand", i + 1,
+            static_cast<unsigned>(gun), static_cast<unsigned>(truck), pos[0], pos[1], pos[2], yaw * 57.2958f, equipped);
+        any = true;
+    }
+    if (any && CurrentRoom() != 0x6F) {
+        const bool hooked = EnsureJeepForwardHook();
+        g_chaseOffTruck = true;
+        LOG("ndesu on foot: off the turrets during the chase (room %X): the truck frozen (%s)", CurrentRoom(),
+            hooked ? "its forward update held" : "its speed only: no forward hook");
+    }
+    if (any) {
+        ForceNormalCamera(true);
+        EnsureCockpitHealthHook();
+        g_ndesuGatesUntil = GetTickCount64() + 12000;
+    }
+}
+
+// The current room id ([[VA 0x11B2158] + [+0x20] * 0x5940 + 0x273D8]), 0 when none.
+static uint32_t CurrentRoom() {
+    uintptr_t stage = 0;
+    uint32_t index = 0, room = 0;
+    if (!mem::Read(reinterpret_cast<uintptr_t>(mem::Rva(0xDB2158)), stage) || !stage || !mem::Read(stage + 0x20, index) || index >= 8 ||
+        !mem::Read(stage + index * 0x5940 + 0x273D8, room))
+        return 0;
+    return room;
+}
+
+// The option (user, 2026-11-21: "an option whose shortcut gets me off the truck by myself, so I need not ask you every time"): only
+// on the truck's turrets in the Ndesu's arena (room 0x6F).
+bool NdesuOnFootTest() {
+    if (!actors::InGame() || !EnsurePadQueryHooks()) return false;
+    // The shortcut's player (local co-op: player 2's own device): both get off all the same.
+    const uintptr_t p1 = actors::Player(ShortcutPlayer());
+    if (!OnTruckTurret(p1)) {
+        Toast(i18n::Tr("Seulement sur une tourelle du camion (chapitre 2-3)"), false);
+        return false;
+    }
+    g_ndesuOnFootAsked = true;
+    LOG("ndesu on foot: asked (game thread)");
+    return true;
+}
+
+bool NdesuGatesTest() {  // the gates alone for 5 s (a normal area's, to compare)
+    if (!actors::InGame() || !EnsurePadQueryHooks()) return false;
+    g_ndesuGatesUntil = GetTickCount64() + 5000;
+    return true;
+}
+
+// The arena is room 0x6F ([[VA 0x11B2158] + [+0x20] * 0x5940 + 0x273D8]; research/ndesu/roomtests.py lists its 16 tests): there the
+// inventory controller's update VA 0xC6C420 returns at once (rooms 0x64 / 0x6D / 0x6F: no inventory, no weapon switches), the HUD's
+// update VA 0x9F8FC0 and draw VA 0x9F8EF0 take the truck's HUD path instead of the rings (2026-11-21 execute traces: the update ran but
+// never reached its state tick). On foot (room 0x6F, player 1 without a parent) these three compare with 0xFF instead (no room has that id); the truck's
+// own tests (VA 0xAD10DF / 0xAD192A / 0xADC3F2), the turrets' (VA 0xB999E0..) and the rest are left alone.
+static mem::Patch g_ndesuRoomInventory("ndesu.room_inventory", 0x86C44F, { 0x83, 0xF8, 0x6F }, { 0x83, 0xF8, 0xFF });
+static mem::Patch g_ndesuRoomHudUpdate("ndesu.room_hud_update", 0x5F908D, { 0x83, 0xBC, 0x02, 0xD8, 0x73, 0x02, 0x00, 0x6F },
+                                       { 0x83, 0xBC, 0x02, 0xD8, 0x73, 0x02, 0x00, 0xFF });
+static mem::Patch g_ndesuRoomHudDraw("ndesu.room_hud_draw", 0x5F8F01, { 0x83, 0xBC, 0x01, 0xD8, 0x73, 0x02, 0x00, 0x6F },
+                                     { 0x83, 0xBC, 0x01, 0xD8, 0x73, 0x02, 0x00, 0xFF });
+static bool g_ndesuRoomPatched = false;
+
+// The chase's rooms 0x64 / 0x6D the same on foot (user, 2026-11-23: "everything is locked as for the Ndesu: no inventory, no HUD - put
+// them back as in the fight"): the inventory controller's update tests them right before 0x6F (RVA 0x86C43D / 0x86C446), the HUD's state
+// tick VA 0x9F1020 returns at once in 0x6D (RVA 0x5F1038: no HUD state, +0xC3 left 0) and later in 0x64 (RVA 0x5F11B1); research/ndesu/
+// roomtests.py 6D 64 lists every test.
+static mem::Patch g_chaseRoomInventory64("ndesu.chase_inventory_64", 0x86C43D, { 0x83, 0xF8, 0x64 }, { 0x83, 0xF8, 0xFF });
+static mem::Patch g_chaseRoomInventory6D("ndesu.chase_inventory_6d", 0x86C446, { 0x83, 0xF8, 0x6D }, { 0x83, 0xF8, 0xFF });
+static mem::Patch g_chaseRoomHud6D("ndesu.chase_hud_6d", 0x5F1038, { 0x83, 0xBC, 0x01, 0xD8, 0x73, 0x02, 0x00, 0x6D },
+                                   { 0x83, 0xBC, 0x01, 0xD8, 0x73, 0x02, 0x00, 0xFF });
+static mem::Patch g_chaseRoomHud64("ndesu.chase_hud_64", 0x5F11B1, { 0x83, 0xBC, 0x01, 0xD8, 0x73, 0x02, 0x00, 0x64 },
+                                   { 0x83, 0xBC, 0x01, 0xD8, 0x73, 0x02, 0x00, 0xFF });
+static bool g_chaseRoomPatched = false;
+
+static void ChaseRoomPatches(bool on) {
+    if (on == g_chaseRoomPatched) return;
+    const std::initializer_list<mem::Patch*> all = { &g_chaseRoomInventory64, &g_chaseRoomInventory6D, &g_chaseRoomHud6D, &g_chaseRoomHud64 };
+    const bool ok = on ? mem::ApplyAll(all) : mem::RestoreAll(all);
+    g_chaseRoomPatched = on ? ok : !ok;
+    LOG("ndesu on foot: the chase rooms' HUD / inventory tests %s (%s)", on ? "set aside" : "given back", ok ? "ok" : "failed");
+}
+
+static void NdesuRoomPatches(bool on) {
+    if (on == g_ndesuRoomPatched) return;
+    const bool ok = on ? mem::ApplyAll({ &g_ndesuRoomInventory, &g_ndesuRoomHudUpdate, &g_ndesuRoomHudDraw })
+                       : mem::RestoreAll({ &g_ndesuRoomInventory, &g_ndesuRoomHudUpdate, &g_ndesuRoomHudDraw });
+    g_ndesuRoomPatched = on ? ok : !ok;
+    LOG("ndesu on foot: the room 0x6F HUD / inventory tests %s (%s)", on ? "set aside" : "given back", ok ? "ok" : "failed");
+}
+
+// Player 1 on a turret of the truck in the Ndesu's arena (game thread; ndesu_foot.cpp's prompt "press ... to get off the truck").
+static std::atomic<bool> g_onArenaTurret{ false };
+bool OnArenaTurret() { return g_onArenaTurret.load(std::memory_order_relaxed); }
+// Player 2 played by a person here (local co-op; user, 2026-11-24: "playing two, the partner never gets the prompts: he can neither get off
+// nor get back on the turret") - the get-off and the remount stay both players' together, either may ask (user's choice).
+static std::atomic<bool> g_onArenaTurretP2{ false };
+bool OnArenaTurretOf(int who) { return (who == 0 ? g_onArenaTurret : g_onArenaTurretP2).load(std::memory_order_relaxed); }
+
+// Back on the turrets (user, 2026-11-22: "on foot against the truck an action prompt, pressing it puts us back on the turret, as
+// natively"): the truck's own seating of both players (VA 0xADAC10, thiscall(truck), ret: its turret +0x19A4 to the game's player slot 0,
+// +0x19A8 to slot 1, each by the turret's ride VA 0xBA27B0 - +0x18DC bit 0 clear (the dismount cleared it): attached by VA 0xBA26D0,
+// the rider's view VA 0xB99950, P+0x2D8C |= 0x4040, the player's action 0x6D and the turret's 0x13 -, then VA 0xAD9C60(1)), the
+// turret's camera given back. Asked from the render thread (ndesu_foot.cpp's prompt), done here on the game thread.
+static std::atomic<bool> g_ndesuRemountAsked{ false };
+static std::atomic<float> g_arenaRemountDistance{ -1.0f };  // player 1 from his place by the truck (cm), -1 not on foot there
+static std::atomic<float> g_arenaRemountDistanceP2{ -1.0f };  // player 2 (a person here) from its own place, -1 not on foot there
+void AskNdesuRemount() { g_ndesuRemountAsked = true; }
+float ArenaRemountDistance() { return g_arenaRemountDistance.load(std::memory_order_relaxed); }
+float ArenaRemountDistanceOf(int who) { return (who == 0 ? g_arenaRemountDistance : g_arenaRemountDistanceP2).load(std::memory_order_relaxed); }
+
+static uintptr_t ArenaTruck() {
+    const uintptr_t truck = g_arenaTruck.load(std::memory_order_relaxed);
+    const char* name = truck ? UnitClassName(truck) : nullptr;
+    return name && std::strcmp(name, "uOm1304") == 0 ? truck : 0;
+}
+
+// The truck's HUD shows the truck's health again (HookCockpitHealth turned each to its player on foot).
+static void CockpitsShowTruck(uintptr_t truck) {
+    std::lock_guard lock(g_cockpitShownLock);
+    for (CockpitShown& c : g_cockpitShown) {
+        if (!c.obj) continue;
+        uintptr_t player = 0, shown = 0;
+        if (mem::Read(c.obj + 0x78, player) && mem::Read(c.obj + 0x74, shown) && shown == player) {
+            mem::Write<uintptr_t>(c.obj + 0x74, truck);
+            LOG("ndesu on foot: the HUD %08X shows the truck's health again", static_cast<unsigned>(c.obj));
+        }
+        c = CockpitShown{};
+    }
+}
+
+// The chase's freeze let go of: the truck's and its rail's motion speeds given back (a zero left by a trainer instance unloaded while they
+// were off - its own given back at its unload since - set to 1).
+static void ReleaseTruckFreeze(uintptr_t truck) {
+    float speed = 0.0f;
+    if (truck && mem::Read(truck + 0x380 + 0x24, speed) && speed == 0.0f)
+        mem::Write<float>(truck + 0x380 + 0x24, g_truckMotionHeld == truck ? g_truckMotionSpeed : 1.0f);
+    uintptr_t rail = 0;
+    const char* railName = nullptr;
+    if (truck && mem::Read(truck + 0x18, rail) && rail && (railName = UnitClassName(rail)) && std::strcmp(railName, "uOm001f") == 0 &&
+        mem::Read(rail + 0x380 + 0x24, speed) && speed == 0.0f)
+        mem::Write<float>(rail + 0x380 + 0x24, g_railMotionHeld == rail ? g_railMotionSpeed : 1.0f);
+    g_truckMotionHeld = 0;
+    g_railMotionHeld = 0;
+}
+static void NdesuRemountNow() {
+    if (g_chaseOffTruck.exchange(false)) LOG("ndesu on foot: back on the turrets during the chase: the truck drives on");
+    ReleaseTruckFreeze(ArenaTruck());
+    const uintptr_t truck = ArenaTruck();
+    if (!truck) {
+        LOG("ndesu on foot: back on the turrets asked, no truck known");
+        return;
+    }
+    int16_t before = 0, after = 0;
+    mem::Read(truck + 0x1364, before);
+    __try {
+        reinterpret_cast<void(__fastcall*)(void*, void*)>(mem::Rva(0x6DAC10))(reinterpret_cast<void*>(truck), nullptr);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        LOG("ndesu on foot: the truck's seating faulted");
+        return;
+    }
+    mem::Read(truck + 0x1364, after);
+    const int kept = g_arenaTruckHealth.load(std::memory_order_relaxed);
+    if (kept > 0 && after > kept) mem::Write<int16_t>(truck + 0x1364, static_cast<int16_t>(kept));
+    LOG("ndesu on foot: the truck's health at the get-off %d, before the remount %d, after it %d%s", kept, before, after,
+        kept > 0 && after > kept ? ": put back to the get-off's" : "");
+    ForceNormalCamera(false);
+    CockpitsShowTruck(truck);
+    for (int i = 0; i < 2; ++i) {
+        const uintptr_t p = actors::Player(i);
+        uintptr_t parent = 0;
+        uint32_t action = 0;
+        if (p && mem::Read(p + 0x18, parent) && mem::Read(p + 0x10E0, action))
+            LOG("ndesu on foot: player %d back on a turret: parent %08X, action %X, item %04X in hand", i + 1, static_cast<unsigned>(parent),
+                action, PlayerHeldItem(p));
+    }
+}
+
+// coop_solo.cpp's pad query tick (game thread, every frame): the Ndesu test asked, the gate log (once a second while it runs).
+void NdesuOnFootTick() {
+    if (g_ndesuOnFootAsked.exchange(false)) {
+        NdesuGateLog();
+        NdesuOnFootNow();
+    }
+    // On foot in the arena: room 0x6F and player 1 on no turret (read live: a reload of the trainer keeps them on foot).
+    bool onFoot = false;
+    uintptr_t parent = 1;
+    const uintptr_t p1 = actors::InGame() ? actors::Player(0) : 0;
+    if (p1 && mem::Read(p1 + 0x18, parent)) onFoot = CurrentRoom() == 0x6F && parent == 0;  // parent read in the chase too
+    g_onArenaTurret = OnTruckTurret(p1);  // its "descendre de la tourelle" prompt (ndesu_foot.cpp), in the arena and the chase
+    const uintptr_t p2 = actors::InGame() && Player2Local() ? actors::Player(1) : 0;  // a person playing player 2 here: its own prompts
+    g_onArenaTurretP2 = p2 && OnTruckTurret(p2);
+    if (g_onArenaTurret.load(std::memory_order_relaxed) && g_cockpitShown[0].obj == 0) {
+        static bool hooked = false;  // the HUD's health hook there too: it puts the truck back after a trainer reload on a turret
+        if (!hooked) hooked = EnsureCockpitHealthHook();
+    }
+    // On foot: player 1's distance from his place by the truck (the remount prompt), from the truck's place +0xD0.
+    float remount = -1.0f, remount2 = -1.0f;
+    if (onFoot) {
+        const uintptr_t truck = ArenaTruck();
+        float truckPos[3]{}, at[3]{};
+        if (truck && mem::SafeRead(reinterpret_cast<void*>(truck + 0xD0), truckPos, sizeof(truckPos)) &&
+            mem::SafeRead(reinterpret_cast<void*>(p1 + 0x30), at, sizeof(at)))
+            remount = std::hypot(at[0] - truckPos[0] - kArenaFootOffset[0][0], at[2] - truckPos[2] - kArenaFootOffset[0][1]);
+        uintptr_t parent2 = 1;
+        if (truck && p2 && mem::Read(p2 + 0x18, parent2) && parent2 == 0 && mem::SafeRead(reinterpret_cast<void*>(p2 + 0x30), at, sizeof(at)))
+            remount2 = std::hypot(at[0] - truckPos[0] - kArenaFootOffset[1][0], at[2] - truckPos[2] - kArenaFootOffset[1][1]);
+    }
+    // On foot in the chase's rooms (0x64 / 0x6D: the truck's, no inventory there) is this trainer's get-off: after a reload of the trainer
+    // its freeze taken up again (the truck found among the level's objects), the normal camera with it.
+    const uint32_t room = CurrentRoom();
+    if (!g_chaseOffTruck.load(std::memory_order_relaxed) && p1 && parent == 0 && (room == 0x64 || room == 0x6D)) {
+        uintptr_t om = 0, array = 0, truck = 0;
+        uint32_t count = 0;
+        if (mem::Read(reinterpret_cast<uintptr_t>(mem::Rva(0xDB2720)), om) && om && mem::Read(om + 0x24, count) && mem::Read(om + 0x30, array) &&
+            array && count <= 4096)
+            for (uint32_t i = 0; i < count && !truck; ++i) {
+                uintptr_t o = 0;
+                const char* name = nullptr;
+                if (mem::Read(array + 4 * i, o) && o && (name = UnitClassName(o)) && std::strcmp(name, "uOm1304") == 0) truck = o;
+            }
+        // Only a freeze the previous instance left (the truck's own layer 0 speed held at 0; its rail's is 0 at the chase's start anyway): at
+        // the chase's start player 1 has no parent for a few frames before the game seats him on his turret (user, 2026-11-23: "the truck's
+        // HUD no longer shows when I stay on the turret" - taken for this get-off at 22:47:28: the truck frozen, the HUD tests set aside, the
+        // turret's camera forced away for 0.4 s, and the truck's HUD turned to the players' health, never turned back).
+        float truckSpeed = 1.0f;
+        const bool leftFrozen = truck && mem::Read(truck + 0x380 + 0x24, truckSpeed) && truckSpeed == 0.0f;
+        if (truck && leftFrozen) {
+            g_arenaTruck = truck;
+            EnsureJeepForwardHook();
+            g_chaseOffTruck = true;
+            ForceNormalCamera(true);
+            EnsureCockpitHealthHook();
+            LOG("ndesu on foot: on foot in the chase's room %X (a trainer reload): the truck %08X frozen again", room, static_cast<unsigned>(truck));
+        }
+    }
+    // Off the truck during the chase: frozen, protected, its remount prompt within reach of either place beside it.
+    bool chaseFoot = false;
+    if (g_chaseOffTruck.load(std::memory_order_relaxed) && p1) {  // no player 1 for a frame (a load): kept
+        const uintptr_t truck = ArenaTruck();
+        if (parent != 0 || !truck || CurrentRoom() == 0x6F) {
+            g_chaseOffTruck = false;  // back on a turret, a checkpoint's restart, the truck gone, or the arena reached
+            if (g_truckMotionHeld && g_truckMotionHeld == truck) mem::Write<float>(truck + 0x380 + 0x24, g_truckMotionSpeed);
+            g_truckMotionHeld = 0;
+            const char* railName = g_railMotionHeld ? UnitClassName(g_railMotionHeld) : nullptr;  // given back even without the truck
+            if (railName && std::strcmp(railName, "uOm001f") == 0) mem::Write<float>(g_railMotionHeld + 0x380 + 0x24, g_railMotionSpeed);
+            g_railMotionHeld = 0;
+            if (parent != 0) {  // back on a turret by the game: its own camera and the truck's health on its HUD (as the trainer's remount)
+                ForceNormalCamera(false);
+                if (truck) CockpitsShowTruck(truck);
+            }
+            LOG("ndesu on foot: the chase's freeze ended (player 1's parent %08X, truck %08X, room %X)", static_cast<unsigned>(parent),
+                static_cast<unsigned>(truck), CurrentRoom());
+        } else {
+            chaseFoot = true;
+            mem::Write<float>(truck + 0x19F0, 0.0f);
+            float motionSpeed = 0.0f;
+            if (g_truckMotionHeld != truck && mem::Read(truck + 0x380 + 0x24, motionSpeed)) {
+                g_truckMotionSpeed = motionSpeed > 0.0f ? motionSpeed : 1.0f;
+                g_truckMotionHeld = truck;
+                LOG("ndesu on foot: the truck's motion held (its layer 0 speed %.2f)", motionSpeed);
+            }
+            mem::Write<float>(truck + 0x380 + 0x24, 0.0f);
+            uintptr_t rail = 0;
+            const char* railName = nullptr;
+            if (mem::Read(truck + 0x18, rail) && rail && (railName = UnitClassName(rail)) && std::strcmp(railName, "uOm001f") == 0) {
+                if (g_railMotionHeld != rail && mem::Read(rail + 0x380 + 0x24, motionSpeed)) {
+                    g_railMotionSpeed = motionSpeed > 0.0f ? motionSpeed : 1.0f;
+                    g_railMotionHeld = rail;
+                    LOG("ndesu on foot: the truck's rail %08X held (its route's speed %.2f)", static_cast<unsigned>(rail), motionSpeed);
+                }
+                mem::Write<float>(rail + 0x380 + 0x24, 0.0f);
+            }
+            float truckPos[3]{}, side[3]{}, at[3]{};
+            if (mem::SafeRead(reinterpret_cast<void*>(truck + 0xD0), truckPos, sizeof(truckPos)) &&
+                mem::SafeRead(reinterpret_cast<void*>(truck + 0xA0), side, sizeof(side)) &&
+                mem::SafeRead(reinterpret_cast<void*>(p1 + 0x30), at, sizeof(at))) {
+                const float len = std::hypot(side[0], side[2]);
+                if (len > 0.01f) {
+                    remount = 1e9f;
+                    for (const float out : { 280.0f, -280.0f })
+                        remount = std::min(remount, std::hypot(at[0] - truckPos[0] - side[0] * out / len, at[2] - truckPos[2] - side[2] * out / len));
+                    uintptr_t parent2 = 1;
+                    if (p2 && mem::Read(p2 + 0x18, parent2) && parent2 == 0 && mem::SafeRead(reinterpret_cast<void*>(p2 + 0x30), at, sizeof(at))) {
+                        remount2 = 1e9f;
+                        for (const float out : { 280.0f, -280.0f })
+                            remount2 = std::min(remount2, std::hypot(at[0] - truckPos[0] - side[0] * out / len,
+                                                                     at[2] - truckPos[2] - side[2] * out / len));
+                    }
+                }
+            }
+        }
+    }
+    g_arenaRemountDistance = remount;
+    g_arenaRemountDistanceP2 = remount2;
+    // Back on a turret in the truck's rooms, a player's own HUD uIdCockpit00 ([P+0x2640]) left in its on-foot state (user, 2026-11-24: "back
+    // on the turret no crosshair - in fact no HUD at all"; read then: +0x14 2 shown, +0xC3 0, +0x1AB 1, where a turret's is 0 / 0 / 0 - MODLOG
+    // 2026-11-21): its state tick no longer runs there (rooms 0x64 / 0x6D / 0x6F), so it stayed shown - put back to the turret's.
+    if (room == 0x64 || room == 0x6D || room == 0x6F)
+        for (int i = 0; i < 2; ++i) {
+            const uintptr_t p = actors::InGame() ? actors::Player(i) : 0;
+            uintptr_t cockpit = 0;
+            uint8_t state = 0, runs = 0;
+            if (p && OnTruckTurret(p) && mem::Read(p + 0x2640, cockpit) && cockpit && mem::Read(cockpit + 0x14, state) && state == 2 &&
+                mem::Read(cockpit + 0xC3, runs) && runs == 0) {
+                mem::Write<uint8_t>(cockpit + 0x14, 0);
+                mem::Write<uint8_t>(cockpit + 0x1AB, 0);
+                LOG("ndesu on foot: player %d's own HUD %08X left shown on his turret (room %X): put back to the turret's state", i + 1,
+                    static_cast<unsigned>(cockpit), room);
+            }
+        }
+    if (g_ndesuRemountAsked.exchange(false) && (onFoot || chaseFoot)) NdesuRemountNow();
+    NdesuRoomPatches(onFoot);
+    ChaseRoomPatches(chaseFoot);
+    ProtectArenaTruck(onFoot || chaseFoot);
+    NdesuDriverTick(onFoot);
+    ArenaCratesTick(onFoot);  // arena_crates.cpp: a crate asked, the kneels' crates
+    NdesuKneelWatch(p1 && CurrentRoom() == 0x6F, onFoot);  // its kneels' cutscenes (ndesu_foot.cpp)
+    const ULONGLONG now = GetTickCount64();
+    if (now < g_ndesuGatesUntil.load() && now >= g_ndesuGatesNext && actors::InGame()) {
+        g_ndesuGatesNext = now + 1000;
+        NdesuGateLog();
+    }
+}
+
+// ---- The imported characters' Mercenaries loadouts (user, 2026-12-01: "in the inventory editor a tab per character choosing each imported
+// character's Mercenaries loadout, the sheath's weapon and its base weapons; I set them, then you save them and we leave it so"). Each one
+// is player 1's inventory captured on that character's tab (the grid's cells 0-8: item and count, the sheath's knife), kept in
+// DataDir\merc_loadouts.txt, and given back at each Mercenaries round's start while player 1 plays that character (its model worn): the grid
+// emptied (the weapon in hand last, once the game holds another), the loadout's items put in their cells (their archives loaded), its
+// first weapon taken in hand, its knife into the sheath (any knife stays there in Mercenaries).
+struct MercLoadout {
+    uint16_t sheath = 0;
+    uint16_t id[9]{};
+    int32_t count[9]{};
+    bool Empty() const {
+        if (sheath) return false;
+        for (uint16_t v : id)
+            if (v) return false;
+        return true;
+    }
+};
+std::map<std::string, MercLoadout> g_mercLoadouts;  // by settings row key (render thread)
+bool g_mercLoadoutsRead = false;
+
+std::wstring MercLoadoutFile() { return logx::DataDir() + L"\\merc_loadouts.txt"; }
+
+// The user's loadouts kept in the trainer (user, 2026-12-01: "save Chris RE Engine's and Leon RE9's so that I do not lose them"): a first
+// install has them, the file's line of a character wins (an all-empty one: cleared). Same text as the file's lines.
+struct DefaultMercLoadout {
+    const char* key;
+    const char* line;
+};
+constexpr DefaultMercLoadout kDefaultMercLoadouts[] = {
+    { "imp_re9leon", "imp_re9leon\t0118\t0209,20\t0106,5\t0201,50\t011B,5\t0201,50\t0112,9\t0000,0\t0304,1\t0000,0" },
+    { "imp_rechris", "imp_rechris\t0123\t0202,150\t0106,5\t0201,50\t011D,30\t0304,1\t011E,17\t0000,0\t0135,1\t0000,0" },
+};
+bool HasDefaultMercLoadout(const std::string& key) {
+    for (const DefaultMercLoadout& d : kDefaultMercLoadouts)
+        if (key == d.key) return true;
+    return false;
+}
+
+// "key<TAB>sheath<TAB>id,count x 9" (hex ids).
+void ParseMercLoadout(const std::string& line);
+void ReadMercLoadouts() {
+    if (g_mercLoadoutsRead) return;
+    g_mercLoadoutsRead = true;
+    for (const DefaultMercLoadout& d : kDefaultMercLoadouts) ParseMercLoadout(d.line);
+    std::ifstream in(MercLoadoutFile());
+    std::string line;
+    while (std::getline(in, line)) ParseMercLoadout(line);
+}
+void ParseMercLoadout(const std::string& line) {
+    {
+        if (line.empty() || line[0] == '#') return;
+        std::vector<std::string> parts;
+        size_t at = 0;
+        while (true) {
+            const size_t tab = line.find('\t', at);
+            parts.push_back(line.substr(at, tab == std::string::npos ? std::string::npos : tab - at));
+            if (tab == std::string::npos) break;
+            at = tab + 1;
+        }
+        if (parts.size() < 2) return;
+        MercLoadout l;
+        l.sheath = static_cast<uint16_t>(std::strtoul(parts[1].c_str(), nullptr, 16));
+        for (size_t c = 0; c < 9 && c + 2 < parts.size(); ++c) {
+            unsigned id = 0;
+            int count = 0;
+            if (std::sscanf(parts[c + 2].c_str(), "%x,%d", &id, &count) == 2) {
+                l.id[c] = static_cast<uint16_t>(id);
+                l.count[c] = count;
+            }
+        }
+        g_mercLoadouts[parts[0]] = l;
+    }
+}
+
+void SaveMercLoadouts() {
+    std::ofstream out(MercLoadoutFile(), std::ios::trunc);
+    out << "# The imported characters' Mercenaries loadouts (inventory.cpp): key, sheath knife, the grid's cells 0-8 (item,count)\n";
+    for (const auto& [key, l] : g_mercLoadouts) {
+        if (l.Empty() && !HasDefaultMercLoadout(key)) continue;  // a cleared built-in one kept as an empty line
+        char text[32];
+        std::snprintf(text, sizeof(text), "%04X", l.sheath);
+        out << key << '\t' << text;
+        for (int c = 0; c < 9; ++c) {
+            std::snprintf(text, sizeof(text), "%04X,%d", l.id[c], l.count[c]);
+            out << '\t' << text;
+        }
+        out << '\n';
+    }
+}
+
+// Player 1's inventory now: its cells' items and counts, the knife slot's knife (a knife only: Mercenaries keeps knives there).
+bool CaptureMercLoadout(uintptr_t player, MercLoadout& l) {
+    if (!HasItemManager(player)) return false;
+    l = {};
+    for (int k = 0; k < kItemRecords; ++k) {
+        const uintptr_t item = player + kItemManager + 4 + 0x30 * k;
+        uint8_t inUse = 0;
+        uint32_t position = 0xD, id = 0;
+        int32_t count = 0;
+        if (!mem::Read(item + 0x29, inUse) || !inUse || !mem::Read(item + 0x18, position) || !mem::Read(item + 4, id)) continue;
+        mem::Read(item + 8, count);
+        id &= 0xFFFF;
+        if (position < 9) {
+            l.id[position] = static_cast<uint16_t>(id);
+            l.count[position] = count;
+        } else if (position == 9 && IsKnife(id)) {
+            l.sheath = static_cast<uint16_t>(id);
+        }
+    }
+    return !l.Empty();
+}
+
+// The loadout given back (render thread, a step a frame): 1 the grid emptied but the weapon in hand, its items put in their cells, the
+// knife in the sheath, the loadout's first weapon taken in hand; 2 once the game holds it, the old weapon's record removed (its cell then
+// gets its item if the loadout has one there).
+struct MercLoadoutApply {
+    int step = 0;
+    ULONGLONG at = 0;
+    MercLoadout l;
+    std::string who;
+    uintptr_t oldUnit = 0;  // the weapon in hand at the start
+    int oldCell = -1;
+    int tries = 0;
+};
+MercLoadoutApply g_mercApply;
+// The loadout given this round: its weapons' magazines ((id << 16) | rounds; user, 2026-12-01: "the rounds I set for each weapon will
+// be its max"), for player 1's records (fire_rate.cpp HookCapacity through MercLoadoutCapacity, the game thread).
+std::atomic<uint32_t> g_mercCap[9]{};
+std::atomic<uintptr_t> g_mercCapPlayer{ 0 };
+void ClearMercCaps() {
+    for (auto& c : g_mercCap) c = 0;
+    g_mercCapPlayer = 0;
+}
+void SetMercCaps(uintptr_t player, const MercLoadout& l) {
+    for (int c = 0; c < 9; ++c)
+        g_mercCap[c] = l.id[c] && (l.id[c] >> 8) == 0x01 && !IsKnife(l.id[c]) && l.count[c] > 0
+                           ? (static_cast<uint32_t>(l.id[c]) << 16) | static_cast<uint32_t>(std::min(l.count[c], 0xFFFF))
+                           : 0u;
+    g_mercCapPlayer = player;
+    EnsureMagazineCapHook();
+}
+
+bool MercModeNow() {
+    uint32_t mode = 0;
+    const uintptr_t at = mem::Chain(reinterpret_cast<uintptr_t>(mem::Rva(0xE340A4)), { 0, 0x1042C, 0x58 });
+    return at && mem::Read(at, mode) && (mode == 1 || mode == 2 || mode == 5);  // as knife_icon.cpp MercenariesMode
+}
+
+int RecordOfUnit(uintptr_t player, uintptr_t unit) {
+    for (int k = 0; unit && k < kItemRecords; ++k) {
+        uintptr_t u = 0;
+        if (mem::Read(player + kItemManager + 4 + 0x30 * k + 0x2C, u) && u == unit) return k;
+    }
+    return -1;
+}
+
+void PutLoadoutCell(uintptr_t player, const MercLoadout& l, int cell) {
+    const uint16_t id = l.id[cell];
+    if (!id || RecordAt(player + kItemManager, cell)) return;
+    if (!LoadItemResources(id)) {
+        LOG("merc loadout: %04X's archives not loaded: cell %d left empty", id, cell);
+        return;
+    }
+    void* item = CallAddItem(player, id, l.count[cell] > 0 ? l.count[cell] : -1, static_cast<uint32_t>(cell));
+    // A weapon's rounds are its magazine (the record's max +0xC, Mercenaries' own, and the capacity getter: MercLoadoutCapacity).
+    if (const uintptr_t record = item && (id >> 8) == 0x01 && !IsKnife(id) && l.count[cell] > 0 ? RecordAt(player + kItemManager, cell) : 0)
+        mem::Write<int32_t>(record + 0xC, l.count[cell]);
+    LOG("merc loadout: %04X x%d into cell %d -> %p", id, l.count[cell], cell, item);
+}
+
+void TickMercLoadoutApply() {
+    MercLoadoutApply& a = g_mercApply;
+    if (!a.step || GetTickCount64() < a.at) return;
+    const uintptr_t player = actors::InGame() ? actors::Player(0) : 0;
+    if (!HasItemManager(player)) {
+        a.step = 0;
+        return;
+    }
+    if (a.step == 1) {
+        SetMercCaps(player, a.l);
+        uintptr_t held = 0;
+        mem::Read(player + 0x2634, held);
+        a.oldUnit = held;
+        const int heldRecord = RecordOfUnit(player, held);
+        a.oldCell = -1;
+        if (heldRecord >= 0) {
+            int32_t cell = -1;
+            mem::Read(player + kItemManager + 4 + 0x30 * heldRecord + 0x18, cell);
+            a.oldCell = cell >= 0 && cell < 9 ? cell : -1;
+        }
+        for (int k = 0; k < kItemRecords; ++k) {
+            const uintptr_t item = player + kItemManager + 4 + 0x30 * k;
+            uint8_t inUse = 0;
+            int32_t cell = -1;
+            if (k == heldRecord || !mem::Read(item + 0x29, inUse) || !inUse || !mem::Read(item + 0x18, cell) || cell < 0 || cell > 8) continue;
+            RemoveItem(player, k);
+        }
+        for (int c = 0; c < 9; ++c)
+            if (c != a.oldCell) PutLoadoutCell(player, a.l, c);
+        if (a.l.sheath) PutInKnifeSlot(0, a.l.sheath, true);
+        // The loadout's first weapon in hand (then the old one can go).
+        int first = -1;
+        for (int c = 0; c < 9 && first < 0; ++c)
+            if (c != a.oldCell && a.l.id[c] && (a.l.id[c] >> 8) == 0x01 && RecordAt(player + kItemManager, c)) first = c;
+        // The weapon in hand already the loadout's item of its cell: kept.
+        uint32_t heldId = 0;
+        if (heldRecord >= 0) mem::Read(player + kItemManager + 4 + 0x30 * heldRecord + 4, heldId);
+        if (a.oldCell >= 0 && a.l.id[a.oldCell] == (heldId & 0xFFFF)) {
+            LOG("merc loadout: %s's loadout given (the weapon in hand is its own)", a.who.c_str());
+            a.step = 0;
+            return;
+        }
+        if (a.oldCell >= 0 && first >= 0) {
+            EquipGrid(player, static_cast<uint32_t>(first));
+            a.step = 2;
+            a.tries = 0;
+            a.at = GetTickCount64() + 100;
+            return;
+        }
+        if (a.oldCell >= 0 && !a.l.id[a.oldCell]) LOG("merc loadout: the weapon in hand kept (no other weapon to take in hand)");
+        LOG("merc loadout: %s's loadout given", a.who.c_str());
+        a.step = 0;
+        return;
+    }
+    // Step 2: the old weapon's record removed once the game holds another one.
+    uintptr_t held = 0;
+    mem::Read(player + 0x2634, held);
+    if (held == a.oldUnit && ++a.tries < 40) {
+        a.at = GetTickCount64() + 100;
+        return;
+    }
+    const int oldRecord = RecordOfUnit(player, a.oldUnit);
+    if (held != a.oldUnit && oldRecord >= 0) {
+        RemoveItem(player, oldRecord);
+        if (a.oldCell >= 0) PutLoadoutCell(player, a.l, a.oldCell);
+    }
+    LOG("merc loadout: %s's loadout given%s", a.who.c_str(), held == a.oldUnit ? " (the weapon in hand could not be changed)" : "");
+    a.step = 0;
+}
+
+void StartMercLoadout(const std::string& key, const std::string& who, ULONGLONG delay) {
+    ReadMercLoadouts();
+    const auto it = g_mercLoadouts.find(key);
+    if (it == g_mercLoadouts.end() || it->second.Empty()) return;
+    g_mercApply = {};
+    g_mercApply.step = 1;
+    g_mercApply.at = GetTickCount64() + delay;
+    g_mercApply.l = it->second;
+    g_mercApply.who = who;
+    LOG("merc loadout: %s's loadout in %llu ms", who.c_str(), delay);
+}
+
+// A Mercenaries round starting (player 1 new, or back after a load; not this instance's first frame: a reload in a round) with player 1
+// playing an imported character that has a loadout.
+void TickMercLoadouts() {
+    static bool first = true;
+    static uintptr_t last = 0;
+    static bool gone = false;
+    const uintptr_t p = actors::InGame() ? actors::Player(0) : 0;
+    if (first) {
+        first = false;
+        last = p;
+    }
+    if (!p) {
+        gone = true;
+    } else {
+        if ((p != last || gone) && MercModeNow()) {
+            ClearMercCaps();  // given again by this round's loadout, if any
+            const int row = Player1SettingsRow();
+            if (row >= 8) StartMercLoadout(SettingsRowKey(row), SettingsRowName(row), 1500);
+        }
+        last = p;
+        gone = false;
+    }
+    if (g_mercCapPlayer.load() && (!p || !MercModeNow())) ClearMercCaps();
+    TickMercLoadoutApply();
+}
+
+// fire_rate.cpp HookCapacity (the game thread): a record of player 1's with a weapon of the loadout given this round: its rounds.
+int MercLoadoutCapacity(uintptr_t record) {
+    const uintptr_t p = g_mercCapPlayer.load(std::memory_order_relaxed);
+    if (!p || !record) return 0;
+    const uintptr_t first = p + kItemManager + 4;
+    if (record < first || record >= first + 0x30 * kItemRecords || (record - first) % 0x30 != 0) return 0;
+    uint32_t id = 0;
+    if (!mem::Read(record + 4, id)) return 0;
+    id &= 0xFFFF;
+    for (const auto& c : g_mercCap) {
+        const uint32_t v = c.load(std::memory_order_relaxed);
+        if (v && (v >> 16) == id) return static_cast<int>(v & 0xFFFF);
+    }
+    return 0;
+}
+
+void DrawMercLoadouts() {
+    ReadMercLoadouts();
+    ImGui::TextDisabled("%s", i18n::Tr("L'équipement de chaque personnage importé en Mercenaries : au début de chaque manche jouée avec lui, son "
+                                       "inventaire et le couteau de son étui sont remplacés par ceux enregistrés ici. Règle l'inventaire du "
+                                       "joueur 1 avec l'éditeur (Joueur 1), puis « Enregistrer l'inventaire actuel » dans l'onglet du "
+                                       "personnage. Les balles de chaque arme enregistrée deviennent la taille de son chargeur pour ce "
+                                       "personnage. Sans équipement enregistré, il garde celui du jeu."));
+    std::vector<int> rows;
+    std::vector<std::string> labels;
+    const int played = actors::InGame() ? Player1SettingsRow() : -1;
+    for (int row = 8; row < SettingsRowCount(); ++row) {
+        const std::string who = SettingsRowName(row);
+        rows.push_back(row);
+        labels.push_back((row == played ? who + " *" : who) + "###" + who);
+    }
+    if (rows.empty() || !widgets::BeginCharacterTabBar("merc loadouts", widgets::CharacterTabScale(labels))) return;
+    for (size_t r = 0; r < rows.size(); ++r) {
+        if (!widgets::TabItem(labels[r].c_str())) continue;
+        const std::string key = SettingsRowKey(rows[r]);
+        const std::string who = SettingsRowName(rows[r]);
+        MercLoadout& l = g_mercLoadouts[key];
+        if (l.Empty()) {
+            ImGui::TextDisabled("%s", i18n::Tr("Aucun équipement enregistré : celui du jeu."));
+        } else {
+            ImGui::Text("%s %s", i18n::Tr("Étui :"), l.sheath ? ItemLabel(l.sheath).c_str() : i18n::Tr("celui du jeu"));
+            for (int c = 0; c < 9; ++c)
+                if (l.id[c]) ImGui::BulletText("%s %d : %s x%d", i18n::Tr("Case"), c + 1, ItemLabel(l.id[c]).c_str(), l.count[c]);
+        }
+        const uintptr_t player = actors::InGame() ? actors::Player(0) : 0;
+        if (ImGui::Button(i18n::Tr("Enregistrer l'inventaire actuel"))) {
+            MercLoadout captured;
+            if (CaptureMercLoadout(player, captured)) {
+                l = captured;
+                SaveMercLoadouts();
+                Toast(std::string(i18n::Tr("Équipement Mercenaries enregistré : ")) + who, true);
+            } else {
+                Toast(i18n::Tr("Aucun inventaire à enregistrer (aucun joueur chargé)"), false);
+            }
+        }
+        ImGui::SameLine();
+        ImGui::BeginDisabled(l.Empty() || !HasItemManager(player));
+        if (ImGui::Button(i18n::Tr("Appliquer maintenant"))) StartMercLoadout(key, who, 0);
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        ImGui::BeginDisabled(l.Empty());
+        if (ImGui::Button(i18n::Tr("Effacer"))) {
+            l = {};
+            SaveMercLoadouts();
+        }
+        ImGui::EndDisabled();
+        ImGui::EndTabItem();
+    }
+    widgets::EndCharacterTabBar();
+}
 
 void RegisterInventory() {
+    // Not finished (the Ndesu does not attack players on foot yet): out of the public build for now (its Diagnostic category).
+#ifdef RE5TP_PUBLIC
+    constexpr const char* kNdesuCategory = "Diagnostic";
+    constexpr const char* kNdesuEnemyCategory = "Diagnostic";
+#else
+    constexpr const char* kNdesuCategory = "Joueur";
+    // The Ndesu's own options in the enemies' tab (user, 2026-11-23: "apart from the turret's get-off, not the Ndesu's own, every Ndesu
+    // option can go to the enemies' tab").
+    constexpr const char* kNdesuEnemyCategory = "Ennemis";
+#endif
+    Add({ .id = "vehicle.ndesu_on_foot", .name = "Descente de la tourelle",
+          .help = "Sur les tourelles du camion (chapitre 2-3), pendant la poursuite comme pendant le combat contre le Ndesu, fait "
+                  "descendre Chris et Sheva de leurs tourelles : ils combattent à pied. Dans l'arène du Ndesu : devant le camion, avec "
+                  "l'inventaire, les changements d'arme, le HUD et les ordres au partenaire. Pendant la poursuite : à côté du camion, qui "
+                  "s'arrête jusqu'à ce qu'ils remontent sur les tourelles. Donne-lui un raccourci.",
+          .category = kNdesuCategory, .kind = Kind::Action,
+          .run = [] { return NdesuOnFootTest(); },
+          .available = [] { return game::IsSupported() && actors::InGame(); },
+          .anyPlayer = true });
+    Add({ .id = "test.ndesu_gates", .name = "Test : verrous de l'inventaire, du HUD et du partenaire (journal)",
+          .help = "Recherche du combat du Ndesu à pied : écrit dans le journal, chaque seconde pendant 5 s, les conditions qui ouvrent "
+                  "l'inventaire, affichent le HUD et permettent d'appeler le partenaire.",
+          .category = "Diagnostic", .kind = Kind::Action,
+          .run = [] { return NdesuGatesTest(); },
+          .available = [] { return game::IsSupported() && actors::InGame(); } });
+    // An unload while they are off keeps the truck frozen (its motion speeds left at 0): the next instance takes the freeze up again
+    // (NdesuOnFootTick) and gives them back at the remount.
+    OnRestore([] {
+        NdesuRoomPatches(false);
+        ChaseRoomPatches(false);
+        // The truck's HUDs turned to their players on foot given back to the truck (the next instance turns them again on foot and knows
+        // them; user, 2026-11-24: reloaded on foot, the remount left them on the players - no truck HUD, no crosshair).
+        if (const uintptr_t truck = ArenaTruck()) CockpitsShowTruck(truck);
+    });
+    RegisterNdesuFoot(kNdesuEnemyCategory);
+    RegisterArenaCrates(kNdesuEnemyCategory);
+    Add({ .id = "diag.dual_test", .name = "Test : copie de l'arme en main gauche (double arme)",
+          .help = "Recherche du double pistolet : crée une copie cachée de l'arme en main (hors des cases de l'inventaire) et "
+                  "l'affiche dans la main gauche de Chris.",
+          .category = "Diagnostic", .kind = Kind::Action,
+          .run = [] { return DualTestMake(); },
+          .available = [] { return game::IsSupported() && actors::InGame(); } });
+    Add({ .id = "diag.dual_test_remove", .name = "Test : retirer la copie de la main gauche",
+          .help = "Retire la copie cachée faite par le test de la double arme.",
+          .category = "Diagnostic", .kind = Kind::Action,
+          .run = [] { return DualTestRemove(); },
+          .available = [] { return game::IsSupported() && actors::InGame(); } });
+    OnRestore([] { DualTestRemove(); });
     std::vector<std::string> choices{ "—" };
     for (const ItemName& item : AllItems())
         if (Storable(item.id)) {
@@ -2920,9 +4311,10 @@ void RegisterInventory() {
     // keep their weapon (NoKnifeChoice).
     std::vector<std::string> knifeChoices{ "Par défaut" };
     g_knifeIds.assign(1, 0);
-    for (int pass = 0; pass < 2; ++pass) {
+    // The new weapons last (pass 2): the indices saved before them stay theirs.
+    for (int pass = 0; pass < 3; ++pass) {
         for (const ItemName& item : AllItems())
-            if (KnifeSlotWeapon(item.id) && FirstKnifeSlotWeapon(item.id) == (pass == 0)) {
+            if (KnifeSlotWeapon(item.id) && FirstKnifeSlotWeapon(item.id) == (pass == 0) && IsNewWeapon(item.id) == (pass == 2)) {
                 g_knifeIds.push_back(item.id);
                 knifeChoices.push_back(DisplayName(item.id, item.name));
             }
@@ -3000,6 +4392,7 @@ void RegisterInventory() {
           },
           .available = [] { return game::IsSupported(); } });
     OnFrame(UpdateKnifeSlots);
+    OnFrame(TickMercLoadouts);
     OnFrame(TickPendingSheath);
     Add({ .id = "inventory.trade_weapons", .name = "Échanger les armes avec le partenaire",
           .help = "Les armes peuvent se donner, se demander et s'échanger avec le partenaire comme les autres objets "

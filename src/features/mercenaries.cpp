@@ -321,7 +321,7 @@ void RegisterMercenariesFeatures() {
               return true;
           },
           .available = [] { return game::IsSupported(); } });
-    OnHud(DrawKillCounter);
+    OnHud(HudKind::Hud, DrawKillCounter);
     OnFrame(TickKillReports);
     Add({ .id = "diag.merc_kill_log", .name = "Journal des kills Mercenaires (recherche)",
           .help = "Écrit dans trainer.log chaque kill compté par Mercenaires, avec qui l'a compté.",

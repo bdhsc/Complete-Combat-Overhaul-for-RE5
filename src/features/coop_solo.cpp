@@ -69,6 +69,7 @@ bool CoopSoloActionPrompt(uintptr_t owner);        // below: a prompt of an obje
 bool LivePrompt(uintptr_t button);                 // below: a prompt still in the game's list
 void ObstacleClimbTick();                          // obstacle_climb.cpp: obstacles climbed alone (game thread)
 void InventoryDiscardTick();                       // inventory.cpp: "Jeter l'objet sélectionné" (game thread)
+void NdesuOnFootTick();                            // inventory.cpp: the Ndesu fought on foot (research, game thread)
 void FinalQteTick();                               // final_fight.cpp: the volcano's finish (game thread)
 void RegisterObstacleClimb();                      // obstacle_climb.cpp
 
@@ -1445,6 +1446,7 @@ void CoopSoloTick() {
     TickActionIcons();
     ObstacleClimbTick();
     InventoryDiscardTick();
+    NdesuOnFootTick();
     FinalQteTick();
     const DWORD now = GetTickCount();
     if (!actors::InGame()) {
@@ -1524,7 +1526,7 @@ void RegisterCoopSolo() {
     OnFrame(TickTrapLever);
     OnFrame(TickPianoSeat);
     OnFrame(TickDoorHold);
-    OnHud(DrawDoorCountdown);
+    OnHud(HudKind::Prompt, DrawDoorCountdown);
     Feature& doorHold = Add({ .id = "partner.piano_door_hold", .name = "Piano : la porte secrète reste ouverte",
                               .help = "Lost in Nightmares : quand la musique du piano s'arrête (fausse note ou en se "
                                       "levant) alors que la porte secrète est complètement ouverte, elle reste ouverte le "

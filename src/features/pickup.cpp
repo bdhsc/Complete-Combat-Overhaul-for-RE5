@@ -32,14 +32,23 @@ bool RawButtonHeld(int button, int pad);   // quick_knife.cpp: as the player hol
 int Player1Pad();  // movement.cpp: the pad index player 1's buttons are read with
 bool EnsurePadQueryHooks();                // quick_knife.cpp
 bool Player1Dying();                       // dying.cpp
+bool Player2Local();                       // player.cpp: a person plays player 2 on this computer
 
 namespace {
 constexpr int kGetFirst = 0x57;
 constexpr uintptr_t kGetFirstCaller = 0x76D38F;  // return RVA of the item_get handler's request
 
 std::atomic<bool> g_on{ false };
-uint32_t g_pending = 0;  // item id taken at the next overlay frame
-bool g_hasPending = false;
+// Per player (user, 2026-11-20: "even the pickup and the heal without animation do not work for Sheva"): player 1's, and player 2's while
+// a person plays it on this computer (local co-op).
+uint32_t g_pending[2] = {};  // item id taken at the next overlay frame
+bool g_hasPending[2] = {};
+// The player index of `player` for these options: 0, 1 for a local person's player 2, -1 otherwise.
+int OwnIndex(uintptr_t player) {
+    if (!player) return -1;
+    if (player == actors::Player(0)) return 0;
+    return player == actors::Player(1) && Player2Local() ? 1 : -1;
+}
 
 uintptr_t ItemUnit(uint32_t id) {
     using LookupFn = uintptr_t(__fastcall*)(void* items, void* edx, uint32_t id);
@@ -81,10 +90,11 @@ void Take(uintptr_t player, uint32_t id) {
 }
 
 void Tick() {
-    if (!g_hasPending) return;
-    g_hasPending = false;
-    const uintptr_t p1 = actors::Player(0);
-    if (p1) Take(p1, g_pending);
+    for (int i = 0; i < 2; ++i) {
+        if (!g_hasPending[i]) continue;
+        g_hasPending[i] = false;
+        if (const uintptr_t p = actors::Player(i)) Take(p, g_pending[i]);
+    }
 }
 
 // ---- Healing without its animation (user, 2026-10-20: an equipped healing item or one used from the inventory).
@@ -104,7 +114,7 @@ void Tick() {
 using HealHandlerFn = void(__cdecl*)(uint32_t a, uint32_t index, uint32_t c, uint32_t d, float e);
 HealHandlerFn g_healHandler = nullptr;
 std::atomic<bool> g_healOn{ false };
-int g_healGrid = -1;  // grid position used at the next overlay frame
+int g_healGrid[2] = { -1, -1 };  // grid position used at the next overlay frame, per player
 // ---- No attack from the inventory (user, 2026-10-20: the click confirming a heal or a weapon in the inventory became a
 // knife stab; never time based, the player must be able to fight as soon as he is out). The inventory is
 // [P+0x2654] (requests +0x58 weapon / +0x5C use): +0x68 bit 1 while it is open (0x101 opening, 0 from the close on),
@@ -207,19 +217,20 @@ uintptr_t RecordOf(uintptr_t player, int key) {
 }
 
 void __cdecl HookHealHandler(uint32_t a, uint32_t index, uint32_t c, uint32_t d, float e) {
-    const uintptr_t p1 = actors::Player(0);
-    if (g_healOn.load(std::memory_order_relaxed) && p1 && PlayerOf(index) == p1) {
+    const uintptr_t p1 = PlayerOf(index);
+    const int who = OwnIndex(p1);
+    if (g_healOn.load(std::memory_order_relaxed) && who >= 0) {
         uintptr_t input = 0;
         int grid = 0xD;
         if (mem::Read(p1 + 0x2D64, input) && input) mem::Read(input + 0x220 + 0x434, grid);
         if (grid == 0xD) grid = GridOf(p1, 0xE);
-        if (g_healGrid >= 0) {  // one already pending
+        if (g_healGrid[who] >= 0) {  // one already pending
             ClearUseRequest(p1);
             return;
         }
         if (grid >= 0 && grid < 0xD && RecordOf(p1, grid)) {
             ClearUseRequest(p1);
-            g_healGrid = grid;
+            g_healGrid[who] = grid;
             return;
         }
         ClearUseRequest(p1);  // an emptied slot: the game's handler would change weapon to it
@@ -239,14 +250,15 @@ void __cdecl HookHealHandler(uint32_t a, uint32_t index, uint32_t c, uint32_t d,
 // (A first try spawned 0x60's item effect, core cr0008 / cr0020 = the spray's droplets and "pshit": not this.)
 using HudHealCheckFn = void(__fastcall*)(void* hud, void* edx, int index);
 HudHealCheckFn g_hudHealCheck = nullptr;
-std::atomic<bool> g_healFeedback{ false };  // a quick heal waits for the HUD's next check
+std::atomic<bool> g_healFeedback[2] = {};  // a quick heal waits for the HUD's next check (per player)
 
 void __fastcall HookHudHealCheck(void* hud, void* edx, int index) {
-    if (actors::SlotIs(index, 0) && g_healFeedback.exchange(false, std::memory_order_relaxed)) {
-        const uintptr_t p1 = actors::Player(0);
-        uint32_t flags = 0;
-        if (p1 && mem::Read(p1 + 0x2D8C, flags)) mem::Write(p1 + 0x2D8C, flags | 2u);
-    }
+    for (int who = 0; who < 2; ++who)
+        if (actors::SlotIs(index, who) && g_healFeedback[who].exchange(false, std::memory_order_relaxed)) {
+            const uintptr_t p = actors::Player(who);
+            uint32_t flags = 0;
+            if (p && mem::Read(p + 0x2D8C, flags)) mem::Write(p + 0x2D8C, flags | 2u);
+        }
     g_hudHealCheck(hud, edx, index);
 }
 
@@ -291,7 +303,7 @@ void Heal(uintptr_t player, int grid) {
         LOG("quick heal: exception (grid %d)", grid);
     }
     mem::Read(player + 0x1364, after);
-    if (after > before) g_healFeedback = true;  // the HUD's wave and sound at its next check
+    if (after > before) g_healFeedback[player == actors::Player(1) ? 1 : 0] = true;  // the HUD's wave and sound at its next check
     LOG("quick heal: grid %d used, health %d -> %d (result %08X)", grid, before, after, static_cast<unsigned>(result));
 }
 
@@ -373,10 +385,12 @@ bool SmartHeal() {
 }
 
 void TickHeal() {
-    if (g_healGrid < 0) return;
-    const int grid = g_healGrid;
-    g_healGrid = -1;
-    if (const uintptr_t p1 = actors::Player(0)) Heal(p1, grid);
+    for (int who = 0; who < 2; ++who) {
+        if (g_healGrid[who] < 0) continue;
+        const int grid = g_healGrid[who];
+        g_healGrid[who] = -1;
+        if (const uintptr_t p = actors::Player(who)) Heal(p, grid);
+    }
 }
 
 bool EnsureHealHook() {
@@ -495,6 +509,11 @@ bool Player1InventoryOpen() {
     const uintptr_t p1 = actors::InGame() ? actors::Player(0) : 0;
     return p1 && InventoryOpen(p1);
 }
+// knife_icon.cpp: a player's inventory open (each player its own in the local co-op split screen).
+bool PlayerInventoryOpen(int index) {
+    const uintptr_t p = actors::InGame() ? actors::Player(index) : 0;
+    return p && InventoryOpen(p);
+}
 bool PauseMenuIsShown() { return PauseMenuShown(); }
 bool EnsurePauseMenuWatch() { return EnsurePauseCounters(); }
 
@@ -511,7 +530,8 @@ bool PickupRefuses(uintptr_t player, int action, uintptr_t caller) {
         LOG("inventory: action %02X refused (a click in the inventory)", action);
         return true;
     }
-    if (!g_on.load(std::memory_order_relaxed) || action != kGetFirst || player != actors::Player(0) ||
+    const int who = OwnIndex(player);
+    if (!g_on.load(std::memory_order_relaxed) || action != kGetFirst || who < 0 ||
         caller - reinterpret_cast<uintptr_t>(mem::Base()) != kGetFirstCaller)
         return false;
     uint32_t id = 0;
@@ -522,8 +542,8 @@ bool PickupRefuses(uintptr_t player, int action, uintptr_t caller) {
         LOG("quick pickup: no room for item %08X (type %04X): the game's pickup", id, type);
         return false;
     }
-    g_pending = id;
-    g_hasPending = true;
+    g_pending[who] = id;
+    g_hasPending[who] = true;
     return true;
 }
 
@@ -577,7 +597,7 @@ void RegisterPickup() {
           .set = [](bool on) {
               if (on && !EnsurePlayerRequestHook()) return false;
               g_on = on;
-              g_hasPending = false;
+              g_hasPending[0] = g_hasPending[1] = false;
               return true;
           },
           .tick = [] {
@@ -591,7 +611,7 @@ void RegisterPickup() {
           .set = [](bool on) {
               if (on && (!EnsureHealHook() || !EnsureHudHealHook())) return false;
               g_healOn = on;
-              g_healGrid = -1;
+              g_healGrid[0] = g_healGrid[1] = -1;
               return true;
           },
           .tick = [] {

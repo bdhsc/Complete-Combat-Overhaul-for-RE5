@@ -398,7 +398,7 @@ void RegisterCrank() {
         };
         self->tick = [self, kind] { g_seconds[kind].store(self->value, std::memory_order_relaxed); };
     }
-    OnHud(DrawCountdown);
+    OnHud(HudKind::Prompt, DrawCountdown);
     Add({ .id = "player.crank_hide_weapon", .name = "Manivelles : arme cachée",
           .help = "Pendant qu'un joueur tourne une manivelle (à deux mains), l'arme qu'il tient disparaît de sa main ; "
                   "elle revient quand il la lâche.",

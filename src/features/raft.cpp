@@ -302,6 +302,6 @@ void RegisterRaft() {
         return true;
     };
     raft.tick = [self] { g_seconds.store(self->value, std::memory_order_relaxed); };
-    OnHud(DrawCountdown);
+    OnHud(HudKind::Prompt, DrawCountdown);
 }
 }  // namespace features

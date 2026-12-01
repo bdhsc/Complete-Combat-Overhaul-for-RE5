@@ -188,6 +188,7 @@ bool UseAimMarkerCalls(bool on) {
 }
 
 void HideAimMarkers(bool hide) { g_markersHidden = hide; }
+bool AimMarkersHidden() { return g_markersHidden.load(std::memory_order_relaxed); }  // re9_reticle.cpp
 // camera.cpp's aim rendering: which marker each control shows (the crosshair: always the mouse's rendering).
 bool LaserOnKeyboard() { return g_laserKeyboard.load(std::memory_order_relaxed); }
 bool CrosshairOnPad() { return g_crosshairPad.load(std::memory_order_relaxed); }

@@ -156,6 +156,9 @@ bool PadTriggered(int button, int pad) {
 // kept.
 // Answers of DyingMashAllowed to the mode test: 0 = the game's own, 1 = "Mercenaries" (the block runs), 2 = "not
 // Mercenaries" (skipped, needed in Mercenaries where the game's answer runs it).
+}  // namespace
+float WorldTimeSpeed();  // time_speed.cpp: the world's time speed (sFps +0x2C)
+namespace {
 int Re6Update(uintptr_t player, float* saved) {
     float left = 0;
     if (!mem::Read(player + 0x1BAC, left) || *saved != left) return 2;
@@ -170,6 +173,9 @@ int Re6Update(uintptr_t player, float* saved) {
     if (clock) mem::Read(clock + 0x24, dt);
     mem::Read(player + 0xFD4, scale);
     if (dt < 0 || dt > 0.25f) dt = 0;
+    // sFps +0x24 is the frame's real time: the world's speed too (user, 2026-11-15: no refill while the inventory stops the time, slower
+    // in a slow motion - the stamina's cheat, "take care the dying bars do not do the same").
+    dt *= WorldTimeSpeed();
     const float seconds = g_re6Seconds.load(std::memory_order_relaxed) > 0.5f ? g_re6Seconds.load(std::memory_order_relaxed) : 0.5f;
     float progress = g_re6Progress.load(std::memory_order_relaxed) + dt * scale / seconds;
     if (g_mashOn.load(std::memory_order_relaxed) || InMercenaries()) {  // Mercenaries: its own prompt, always
@@ -514,6 +520,20 @@ bool EnsureStruggleHook() {
     return hooked;
 }
 
+// The game's own dying countdown (the player update, RVA 0x77CEE7: left -= his unit scale +0xFD4 x sFps +0x28, the frame's REAL time)
+// in the world's time as well (user, 2026-11-15: the inventory stopping the time must stop the bars): its mulss jumps to a stub that
+// also multiplies by sFps +0x2C (the time speed the trainer's slow motions write). Installed by time_speed.cpp when it first slows the
+// game (both players' countdowns: the same code).
+uintptr_t g_countdownBack = 0;
+__declspec(naked) void CountdownStub() {
+    __asm {
+        mulss xmm2, dword ptr [ecx + 0x28]
+        mulss xmm2, dword ptr [ecx + 0x2C]
+        jmp dword ptr [g_countdownBack]
+    }
+}
+mem::Patch* g_countdownPatch = nullptr;
+
 bool EnsureDrainGateHook() {
     static bool hooked = false;
     if (!hooked) {
@@ -610,6 +630,34 @@ bool DyingStruggleAllowed() { return g_struggleOn.load(std::memory_order_relaxed
 bool DyingActionsAllowed() { return g_dyingActions.load(std::memory_order_relaxed) && Player1Dying(); }
 
 bool GrabRescueActive() { return g_rescue.load(std::memory_order_relaxed); }
+
+// time_speed.cpp: the dying countdown follows the world's time speed (CountdownStub).
+bool EnsureCountdownTimeHook() {
+    if (g_countdownPatch) return g_countdownPatch->IsApplied() || g_countdownPatch->Apply();
+    uint8_t* site = mem::Rva(0x77CEEF);
+    const uint8_t expected[] = { 0xF3, 0x0F, 0x59, 0x51, 0x28 };  // mulss xmm2, [ecx+0x28]
+    if (!mem::IsGameCode(site, sizeof(expected)) || std::memcmp(site, expected, sizeof(expected)) != 0 ||
+        std::memcmp(mem::Rva(0x77CEE1), "\x8B\x0D", 2) != 0) {  // mov ecx, [sFps] before it
+        LOG("dying countdown time: unexpected bytes %s", mem::Hex(site, sizeof(expected)).c_str());
+        return false;
+    }
+    g_countdownBack = reinterpret_cast<uintptr_t>(site + sizeof(expected));
+    const int32_t rel = static_cast<int32_t>(reinterpret_cast<uintptr_t>(&CountdownStub) - reinterpret_cast<uintptr_t>(site + 5));
+    std::vector<uint8_t> patched = { 0xE9 };
+    for (int i = 0; i < 4; ++i) patched.push_back(static_cast<uint8_t>(rel >> (8 * i)));
+    g_countdownPatch = new mem::Patch("dying countdown in the world's time", site, std::vector<uint8_t>(expected, expected + sizeof(expected)),
+                                      patched);
+    static bool restoring = false;
+    if (!restoring) {
+        restoring = true;
+        OnRestore([] {  // a jump into the DLL: never left behind at the unload
+            if (g_countdownPatch) g_countdownPatch->Restore();
+        });
+    }
+    const bool ok = g_countdownPatch->Apply();
+    LOG("dying countdown: in the world's time %s", ok ? "(patched)" : "refused");
+    return ok;
+}
 
 bool Re6DyingHitKills() {
     return (g_re6On.load(std::memory_order_relaxed) || FatalGrabHolds()) && !g_rescue.load(std::memory_order_relaxed) &&
@@ -729,7 +777,7 @@ void RegisterDying() {
         g_re6Seconds.store(pr->value, std::memory_order_relaxed);
         TickRe6();
     };
-    OnHud(DrawRe6);
+    OnHud(HudKind::Prompt, DrawRe6);
     Add({ .id = "combat.dying_weapon_change", .name = "Mourant : changer d'arme",
           .help = "Quand tu es mourant (avec « Mourant façon RE6 », qui te laisse tes armes), tu peux changer d'arme "
                   "(raccourcis) et ouvrir l'inventaire. Décochée : comme dans RE6, tu gardes l'arme que tu avais en "

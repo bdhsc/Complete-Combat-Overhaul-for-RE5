@@ -19,6 +19,8 @@
 #include "common/mem.hpp"
 #include "common/wav.hpp"
 #include "features/melee_tuning.hpp"
+#include "features/parry_reactions.hpp"
+#include "features/settings_rows.hpp"
 
 #include <imgui.h>
 
@@ -49,6 +51,8 @@ void StaminaSpend();                        // stamina.cpp: a riposte's cost
 void StaminaSpendRe6Counter();              // stamina.cpp: the RE6 parry's counter
 void StaminaSpendRe7Guard();                 // stamina.cpp: the RE7 parry's (strict)
 bool StaminaStrict();                       // stamina.cpp: "Endurance stricte"
+bool StartPlagaEatParry(uintptr_t attacker); // wesker_moves.cpp: a plaga's eating parried with the knife (Leon's grab parry B)
+bool HeldRefusesParry(uintptr_t p);           // below: a press made while held opens no parry window (the option off)
 int16_t LinWeskerDamage(uintptr_t enemy, int16_t amount);  // wesker_boss.cpp: "Dégâts reçus par Wesker (Lost in Nightmares)"
 bool PadHeldMask(uint32_t& mask);          // movement.cpp
 bool UsePadMaskForParry(bool on);          // movement.cpp
@@ -78,8 +82,20 @@ void DrawCharacterChoices(const char* table, const std::vector<std::pair<std::st
 bool PlayJoshCounter(uintptr_t target);                    // wesker_moves.cpp: "Josh Contre" on the parry's attacker
 bool PlayRe6Counter(int which, uintptr_t target);          // wesker_moves.cpp: an RE6 counter on the parry's attacker
 bool PlayKnifeCounter(uintptr_t player, uintptr_t target); // wesker_moves.cpp: RE6's knife counter with a knife in hand
+bool IsRe9Axe(uint16_t item);                               // wesker_moves.cpp: one of RE9's axes
+uint16_t PlayerHeldItem(uintptr_t player);                  // knife.cpp: the item in a player's hand
 bool PlaySpecialCounter(uintptr_t player, uintptr_t target);  // wesker_moves.cpp: RE6's counters on armed Majini
+bool ParryKnifeReady(uintptr_t p);                         // wesker_moves.cpp: a knife in hand or in the sheath
+bool InventoryKnifeInHand(uintptr_t player);               // knife_icon.cpp: an inventory knife is the one held
+bool HeldInventoryKnifeBroken(int playerIndex);            // knife_icon.cpp
+bool KnifeSlotHoldsKnife(int playerIndex);                 // inventory.cpp: a knife in the sheath's slot (not "Rien")
+bool SheathKnifeBroken(int playerIndex);                   // knife_icon.cpp
+bool PlayPerfectParry(uintptr_t attacker);                 // wesker_moves.cpp: the knife riposte, Leon's perfect parry (RE4 Remake)
+bool PlayAxeCounter(uintptr_t player, uintptr_t attacker); // wesker_moves.cpp: RE9's axe counter on a Majini, an axe in hand
+void PerfectParryDamage(uintptr_t p, uintptr_t enemy, bool armed);  // wesker_moves.cpp: its table damage on a bare-handed attacker
 bool PlayRe6Sweep(uintptr_t target);                       // wesker_moves.cpp: RE6's sweep against a grab, on its grabber
+bool Re6RushForSweep(uintptr_t target);                    // wesker_moves.cpp: a Majini rushing (not a blade's rush the disarm takes)
+bool Re6GrabRushed(uintptr_t target);                      // wesker_moves.cpp: a Majini's grab that ran at him (a bare-handed rush)
 bool Re6WeaponTwoHanded(uintptr_t p);                      // re6_motions.cpp: a two-handed weapon in hand
 bool PrepareJoshCounter();                                 // swaps.cpp: Josh's list loaded
 bool TrainerMoveReact(uintptr_t p, uintptr_t enemy, int reaction);  // wesker_moves.cpp: the table's reaction in place
@@ -91,10 +107,13 @@ bool QuickKnifeEmulating();                                // quick_knife.cpp: t
 bool RealKnifeAimHeld();                                   // quick_knife.cpp
 void CancelQuickKnife();                                   // quick_knife.cpp
 void KnifeWearParry();                                     // knife_icon.cpp: "Durabilité du couteau"
+void KnifeWearParryUnits(float units);                     // knife_icon.cpp: a parry's own cost (Réactions des ennemis)
 bool MajiniDieNow(uintptr_t enemy);                        // below
 bool MajiniBlowOffFrom(uintptr_t enemy, const float* from, uint32_t part);  // below
 bool EnsureEnemyActionHook();                              // action_log.cpp (the Executioner's lift refused)
 bool EnsurePlayerRequestHook();                            // action_log.cpp (a release startle refused)
+bool PlagaParryRefusesEnemy(uintptr_t enemy, int action);  // wesker_moves.cpp: the parried plaga's bite (0.5 s)
+bool PlagaParryRefusesHold(uintptr_t player, int action);  // wesker_moves.cpp: player 1 held by it (0.5 s)
 bool KnifeUnusable(int playerIndex);                       // inventory.cpp: knife slot "Rien" or its knife broken
 bool BigEnemyClass(uintptr_t enemy);                       // knife.cpp: Executioners, chainsaw, Gatling, fat man, giant
 bool IsChainsaw(uintptr_t enemy);                          // below
@@ -169,7 +188,8 @@ enum RiposteKind { kRiposteKnife = 0, kRiposteGuard = 1, kRiposteThrow = 2, kRip
 // character cannot parry at all"): the knife parry's riposte (RiposteKind) and the RE6 parry's counter (0 Chris's, 1
 // Sheva's), -1 "Aucune"; set by the choices from their registration on. Player 1's character: swaps.cpp.
 constexpr int kCharacterCount = 8;
-std::atomic<int> g_parryKindOf[kCharacterCount], g_re6KindOf[kCharacterCount];
+// Per settings row (settings_rows.hpp: the game's characters, then the imported ones; user, 2026-11-30).
+std::atomic<int> g_parryKindOf[kMaxSettingsRows], g_re6KindOf[kMaxSettingsRows];
 // The RE6 parry's ripostes (user, 2026-11-01: "the two projections in the RE6 counter's dropdown too"): Chris's counter,
 // Sheva's, Chris's projection (Jill's throw on the attacker), Josh's counter. "Aléatoire" per character: the chosen one
 // half of the time, one of the three others otherwise (never "Aucune").
@@ -177,17 +197,19 @@ std::atomic<int> g_parryKindOf[kCharacterCount], g_re6KindOf[kCharacterCount];
 // only: in the random only then, Piers's otherwise) - wesker_moves.cpp PlayRe6Counter.
 enum Re6Riposte { kRe6ChrisCounter = 0, kRe6ShevaCounter = 1, kRe6ChrisThrow = 2, kRe6JoshCounter = 3, kRe6PiersCounter = 4,
                   kRe6BayonetCounter = 9, kRe6Count = 10 };
-std::atomic<bool> g_re6RandomOf[kCharacterCount];
+std::atomic<bool> g_re6RandomOf[kMaxSettingsRows];
 // "Contre à la baïonnette de X (arme à deux mains)" (user, 2026-11-10: "take the bayonet counter out of the RE6 counter's list, a box
 // beside it: the list's counter for the one-handed weapons, the two-handed one when I hold the right weapon, without forcing Piers's
 // counter on one hand"): with a two-handed weapon in hand the bayonet's, whatever the list or the random gives.
-std::atomic<bool> g_re6BayonetOf[kCharacterCount];
-int RiposteKindNow() { return g_parryKindOf[Player1CharacterIndex()].load(std::memory_order_relaxed); }
-int Re6KindNow() { return g_re6KindOf[Player1CharacterIndex()].load(std::memory_order_relaxed); }
+std::atomic<bool> g_re6BayonetOf[kMaxSettingsRows];
+// Per character (user, 2026-12-01): the sweeps and the hazards' parry, player 1's row copied into the single flags each frame.
+std::atomic<bool> g_re6SweepOf[kMaxSettingsRows], g_re6RushSweepOf[kMaxSettingsRows], g_parryHazardsOf[kMaxSettingsRows];
+int RiposteKindNow() { return g_parryKindOf[Player1SettingsRow()].load(std::memory_order_relaxed); }
+int Re6KindNow() { return g_re6KindOf[Player1SettingsRow()].load(std::memory_order_relaxed); }
 int RiposteKind() { return std::max(RiposteKindNow(), 0); }  // where one is needed (none: the parry is off anyway)
 
 int PickRe6Riposte() {
-    const int c = Player1CharacterIndex();
+    const int c = Player1SettingsRow();
     const uintptr_t p = actors::Player(0);
     if (g_re6BayonetOf[c].load(std::memory_order_relaxed) && p && Re6WeaponTwoHanded(p)) return kRe6BayonetCounter;
     const int chosen = std::clamp(Re6KindNow(), 0, kRe6BayonetCounter - 1);  // the list's (the bayonet's is the box's now)
@@ -266,6 +288,7 @@ std::atomic<bool> g_re6On{ false };
 // "Parade RE6 : balayage contre les saisies" (user, 2026-11-09: RE6's counter against grabs, its sweep n° 57; the enemy falls as a
 // running one shot in the leg): a parried grab gets the sweep (wesker_moves.cpp PlayRe6Sweep) instead of the character's riposte.
 std::atomic<bool> g_re6Sweep{ false };
+std::atomic<bool> g_re6RushSweep{ true };  // "Parade RE6 : balayage contre les ruées"
 std::atomic<float> g_re6Window{ 0.3f };
 constexpr int kRe6Damage = 500;  // health; a Mercenaries Majini has 800 (1000+ for the armoured ones)
 }  // namespace
@@ -279,6 +302,11 @@ bool g_re6PrevFire = false;
 DWORD g_re6ReleasedSince = 0;  // the attack key released since then (0 = held)
 constexpr DWORD kRe6ReleaseMs = 150;
 DWORD g_pressTick = 0;                // render thread writes, game thread reads (same thread in this game)
+// The knife the last press parries with (user, 2026-11-18: "the sheath's aim parries only with the sheath's knife, never with the
+// inventory's knife in hand; to parry with the inventory's knife in hand, aim with the normal aim while it is in hand"): the knife aim's
+// presses (and the quick knife's) the sheath's, the normal aim's with an inventory knife in hand that one (wesker_moves.cpp KnifeIntoHand).
+std::atomic<bool> g_parryFromInventory{ false };
+bool g_prevNormalAim = false;
 bool g_prevAim = false, g_prevQuick = false, g_prevFire = false;
 // "Parade automatique" / "Contre RE6 automatique" (perfect_dodge.cpp, user 2026-10-29): an enemy attack in the dodge
 // sphere opens the knife parry's window (AutoParryPress, with its own riposte: g_autoKind) or the RE6 parry's
@@ -294,6 +322,15 @@ bool Re6ParryOn() {
     return (g_re6On.load(std::memory_order_relaxed) || g_autoRe6On.load(std::memory_order_relaxed)) && Re6KindNow() >= 0;
 }
 std::atomic<bool> g_parryNoQuickKnife{ false };
+// "Parade au couteau sans endurance" (user, 2026-11-15: "an option checked by default where the knife parries are allowed without stamina,
+// only the other kinds of parry are refused"): the knife parry (its press and the automatic one) while the red arc fills.
+std::atomic<bool> g_knifeParryFree{ true };
+
+// "Endurance": a parry of this riposte kind allowed now - the knife's with "Parade au couteau sans endurance", Wesker's guard (the RE7
+// parry) free but with "Endurance stricte" (user, 2026-10-26), the others (Jill's throw, Josh's counter) not while the red arc fills.
+bool ParryStaminaOk(int kind) {
+    return StaminaAllows() || (kind == 1 && !StaminaStrict()) || (kind == 0 && g_knifeParryFree.load(std::memory_order_relaxed));
+}
 DWORD g_parriedTick = 0;
 uintptr_t g_parriedAttacker = 0;
 int16_t g_lastHealth = 0;  // player 1's health at the last frame (given back if a parried blow already took some)
@@ -739,7 +776,7 @@ void TickRe6Input() {
     // One window per press (user, 2026-10-23: holding the key for a burst kept parrying): a press only counts after the
     // key was released for kRe6ReleaseMs, so a reading that drops between the shots of a burst opens no new window.
     if (fire && !g_re6PrevFire && !aim && g_re6ReleasedSince && Since(g_re6ReleasedSince) >= kRe6ReleaseMs &&
-        StaminaAllows()) {
+        StaminaAllows() && !HeldRefusesParry(actors::Player(0))) {
         g_re6PressTick = Stamp();
         LOG("parry RE6: press (keyboard / mouse %d, pad %d)", RawButtonHeld(kFire, -1), RawButtonHeld(kFire, Player1Pad()));
     }
@@ -787,19 +824,33 @@ void TickParryInput() {
         aim = aim || (mask & 0x400) != 0;
         fire = fire || (mask & 0x8000) != 0;
     }
-    // "Endurance": no knife parry while the red arc fills; Wesker's guard (the RE7 parry) is free and stays, but with
-    // "Endurance stricte" (user, 2026-10-26).
-    const bool staminaOk = StaminaAllows() || (RiposteKind() == kRiposteGuard && !StaminaStrict());
+    // "Endurance": no parry while the red arc fills, but the knife's ("Parade au couteau sans endurance") and Wesker's guard (the RE7
+    // parry, free but with "Endurance stricte": user, 2026-10-26).
+    const bool staminaOk = ParryStaminaOk(RiposteKind());
     // No knife-slash riposte with the knife slot "Rien" (user, 2026-10-27: no knife, no knife parry - Wesker's guard and
     // Jill's throw ripostes still parry).
-    const bool noKnife = KnifeUnusable(0) && RiposteKind() == kRiposteKnife;
+    // Nor without a knife in hand or in the sheath (user, 2026-11-12: the perfect parry draws the knife in hand, else the sheath's - a
+    // firearm in the sheath refuses it).
+    // The sheath's presses need a usable knife in the sheath, the normal aim's an unbroken inventory knife in hand (none for Wesker's guard,
+    // Jill's throw, Josh's ripostes).
+    const uintptr_t p1 = actors::Player(0);
+    const bool knifeRiposte = RiposteKind() == kRiposteKnife;
+    const bool noSheathKnife = knifeRiposte && (!KnifeSlotHoldsKnife(0) || SheathKnifeBroken(0));
+    const bool inventoryKnife = InventoryKnifeInHand(p1);
+    bool normalAim = RawButtonHeld(kAimButton, -1) || RawButtonHeld(kAimButton, Player1Pad());
+    if (uint32_t mask = 0; PadHeldMask(mask)) normalAim = normalAim || (mask & 0x800) != 0;
     // "Le couteau rapide ne déclenche pas la parade" (user, 2026-10-27: the quick knife on the attack key took every
     // press of the RE6 parry, the latest press deciding): the quick knife's presses open no knife parry window.
     const bool quickPress = quick && !g_prevQuick && !g_parryNoQuickKnife.load(std::memory_order_relaxed);
-    if (((aim && !g_prevAim) || quickPress || (aim && fire && !g_prevFire)) && staminaOk && !noKnife) {
+    const bool sheathPress = ((aim && !g_prevAim) || quickPress || (aim && fire && !g_prevFire)) && !noSheathKnife;
+    const bool inventoryPress = !aim && inventoryKnife && ((normalAim && !g_prevNormalAim) || (normalAim && fire && !g_prevFire)) &&
+                                !(knifeRiposte && HeldInventoryKnifeBroken(0));
+    if ((sheathPress || inventoryPress) && staminaOk && !HeldRefusesParry(p1)) {
         g_pressTick = Stamp();
         g_pressAuto = false;
+        g_parryFromInventory = !sheathPress;
     }
+    g_prevNormalAim = normalAim;
     g_prevAim = aim;
     g_prevQuick = quick;
     g_prevFire = fire;
@@ -870,16 +921,18 @@ void AimAt(uintptr_t player, uintptr_t enemy) {
 }
 
 // DTI class name of a unit (vtable slot 4 = GetDTI, DTI +4 = name), for the log.
+// Read from GetDTI's own code ("mov eax, dti; ret": B8 imm32 C3), never called (2026-11-20: the game crashed in the truck chase's end
+// cutscene - a /GS stack check failed in this function's exception handler, minidump re5dx9.exe.44436.dmp: calling a freed object's
+// "GetDTI" ran whatever its stale vtable pointed at, which wrecked the stack before the __except could catch anything).
 const char* ClassName(uintptr_t object) {
-    using GetDtiFn = void*(__fastcall*)(void* self, void* edx);
-    __try {
-        const uintptr_t vtable = *reinterpret_cast<uintptr_t*>(object);
-        void* dti = reinterpret_cast<GetDtiFn>(*reinterpret_cast<uintptr_t*>(vtable + 4 * 4))(reinterpret_cast<void*>(object), nullptr);
-        const char* name = dti ? *reinterpret_cast<const char**>(reinterpret_cast<uintptr_t>(dti) + 4) : nullptr;
-        return name && !IsBadStringPtrA(name, 64) ? name : "?";
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    uintptr_t vtable = 0, fn = 0, dti = 0, name = 0;
+    uint8_t code[6]{};
+    if (!object || !mem::Read(object, vtable) || !mem::Read(vtable + 0x10, fn) || !mem::IsGameCode(reinterpret_cast<const void*>(fn), sizeof(code)) ||
+        !mem::SafeRead(reinterpret_cast<void*>(fn), code, sizeof(code)) || code[0] != 0xB8 || code[5] != 0xC3)
         return "?";
-    }
+    std::memcpy(&dti, code + 1, 4);
+    if (!mem::Read(dti + 4, name) || !name || IsBadStringPtrA(reinterpret_cast<const char*>(name), 64)) return "?";
+    return reinterpret_cast<const char*>(name);
 }
 
 // Projectiles and parasites: the slash is aimed at a virtual enemy at arm's reach in front of Chris (the point the
@@ -1035,6 +1088,37 @@ bool Recoil(uintptr_t enemy) {
     Request(enemy, kRecoilAction, 1);
     return true;
 }
+
+// "Recul sans prompt" (Réactions des ennemis; user, 2026-11-29: "a simple recoil of the enemy without prompt"): the recoil 0x7E with both
+// players' bits of +0x1BB4 set (its head flash prompt goes to the players whose bit is clear) and no other prompt (+0x1B5C 0x100000); the
+// bits given back once it left the recoil (NoPromptRecoilTick).
+std::atomic<uintptr_t> g_noPromptRecoil{ 0 };
+std::atomic<DWORD> g_noPromptTick{ 0 };
+
+bool RecoilNoPrompt(uintptr_t enemy) {
+    if (!IsMajini(enemy) || !HasAction(enemy, kRecoilAction, kRecoilVtable)) return false;
+    uint32_t players = 0, flags = 0;
+    if (mem::Read(enemy + 0x1BB4, players)) mem::Write(enemy + 0x1BB4, (players & ~0x300u) | 0x6u);
+    if (mem::Read(enemy + 0x1B5C, flags)) mem::Write(enemy + 0x1B5C, flags & ~0x100000u);
+    Request(enemy, kRecoilAction, 1);
+    g_noPromptTick = Stamp();
+    g_noPromptRecoil = enemy;
+    return true;
+}
+
+void NoPromptRecoilTick() {
+    const uintptr_t enemy = g_noPromptRecoil.load(std::memory_order_relaxed);
+    if (!enemy) return;
+    const DWORD since = Since(g_noPromptTick.load(std::memory_order_relaxed));
+    uint32_t action = 0, players = 0;
+    if (since > 8000 || !mem::Read(enemy + 0x10E0, action)) {
+        g_noPromptRecoil = 0;
+        return;
+    }
+    if (action == kRecoilAction || since < 300) return;
+    if (mem::Read(enemy + 0x1BB4, players)) mem::Write(enemy + 0x1BB4, players & ~0x6u);
+    g_noPromptRecoil = 0;
+}
 }  // namespace
 
 // wesker_moves.cpp (Rebecca's duo move's flames): a character's effect list (pl<character>\pl<character><list>) on a
@@ -1130,6 +1214,11 @@ static bool Held(uintptr_t player) {
     return mem::Read(player + 0x10E0, action) && (action == 0x80000000 || action == 0x84 || action == 0x82);
 }
 
+// A press made while held opens no parry window without "Parer pendant les saisies" (user, 2026-11-15: "I made an RE6 counter while held by
+// the tongue, the option is off" - logged: the knife escape's attack press opened the RE6 window, the escape freed him 58 ms later and
+// another licker's blow was parried).
+bool HeldRefusesParry(uintptr_t p) { return p && !g_parryHeld.load(std::memory_order_relaxed) && Held(p); }
+
 bool ForceMajiniState(uintptr_t enemy, int state);  // below: a melee prompt state (the RE6 quick shot's choice)
 
 void CutMoveForParry();  // wesker_moves.cpp: the trainer's move playing cut, the riposte allowed to start
@@ -1180,6 +1269,85 @@ bool ParryHit(uintptr_t player, bool fromReaction) {
 // its grab hit (+0x3C 0x40000000) would be; the hold is then not given.
 bool ParryGrab(uintptr_t enemy) { return ParryAttack(actors::Player(0), enemy, 0x40000000, false); }
 
+// The perfect parry's damage only on a bare-handed attacker (user, 2026-11-12): a Majini holding a weapon (+0x1B6C), the Executioner's
+// family (its axe) and the chainsaw Majini are armed.
+bool AttackerArmed(uintptr_t e) {
+    uintptr_t weapon = 0;
+    if (IsMajiniEnemy(e)) return mem::Read(e + 0x1B6C, weapon) && weapon;
+    return IsExecutioner(e) || IsChainsaw(e);
+}
+
+// "Réactions des ennemis" (parry_reactions.cpp, user 2026-11-29): which of its three parries a press makes - Wesker's guard (RE7, bare
+// hands), the knife parry, the knife parry with one of RE9's axes in hand; -1 for the throw and Josh's counter (outside the table).
+int TableUse(uintptr_t player, int kind) {
+    if (kind == kRiposteGuard) return parry_reactions::kRe7;
+    if (kind != kRiposteKnife) return -1;
+    return IsRe9Axe(PlayerHeldItem(player)) ? parry_reactions::kAxe : parry_reactions::kKnife;
+}
+
+// The attack of a request being decided (Jill's catch, Lost in Nightmares' Wesker's holds: parried before it is their action).
+int g_tableAction = -1;
+
+// A weapon in a Majini's hand that hit (its holder +0x18, the Majini's +0x1B6C): its holder's blow, for the table's rows by weapon (a
+// thrown one is no longer in its hand).
+uintptr_t HolderOfHeldWeapon(uintptr_t unit) {
+    uintptr_t holder = 0, held = 0;
+    if (!ProjectileUnit(unit) || !mem::Read(unit + 0x18, holder) || !holder || holder == unit || !IsMajiniEnemy(holder) ||
+        !mem::Read(holder + 0x1B6C, held) || held != unit)
+        return 0;
+    return holder;
+}
+
+const char* ActionClass(uintptr_t unit, int action);    // below
+bool MajiniBlowOff(uintptr_t enemy, uintptr_t player);  // below
+
+// The table's reaction played on the attacker; false when it cannot (not that enemy's, its action missing): no reaction then. `native`:
+// Wesker's own counter took player 1 (no riposte over it).
+bool PlayTableReaction(uintptr_t player, uintptr_t attacker, const parry_reactions::Reaction& r, bool& native) {
+    using parry_reactions::Kind;
+    native = false;
+    switch (r.kind) {
+    case Kind::MajiniState: return ForceMajiniState(attacker, r.value);
+    case Kind::Flinch: return LightFlinch(attacker);
+    case Kind::RecoilNoPrompt: return RecoilNoPrompt(attacker);
+    case Kind::BlowOff: return MajiniBlowOff(attacker, player);
+    case Kind::HeadStagger: return HeadStagger(attacker);
+    case Kind::Action: {
+        uint32_t count = 0;
+        if (r.value < 0 || !mem::Read(attacker + 0x10D0, count) || static_cast<uint32_t>(r.value) >= count || count > 0x200) return false;
+        Request(attacker, static_cast<uint32_t>(r.value), 1);
+        if (IsJill2(attacker) && r.value == 0x4B) MarkJillFallen(attacker);  // down: the trainer's falls' getup (her AI asks none)
+        return true;
+    }
+    case Kind::ActionClass: {
+        uint32_t count = 0;
+        if (!r.cls || !mem::Read(attacker + 0x10D0, count) || count > 0x200) return false;
+        for (uint32_t k = 0; k < count; ++k)
+            if (parry_reactions::ActionIs(ActionClass(attacker, static_cast<int>(k)), r.cls)) {
+                Request(attacker, k, 1);
+                return true;
+            }
+        LOG("parry: %s %08X has no action %s", ClassName(attacker), static_cast<unsigned>(attacker), r.cls);
+        return false;
+    }
+    case Kind::ChainsawLegs:
+        if (!IsChainsaw(attacker)) return false;
+        Request(attacker, kChainsawHit, 1);
+        g_chainsawLegsTick = GetTickCount();
+        g_chainsawLegs = attacker;
+        return true;
+    case Kind::WeskerCounter: {
+        if (!IsWesker(attacker)) return false;
+        uintptr_t target = 0;
+        mem::Read(attacker + 0x1BA4, target);
+        Request(attacker, static_cast<uint32_t>(r.value), 1);
+        native = target == player;
+        return true;
+    }
+    default: return false;
+    }
+}
+
 bool ParryAttack(uintptr_t player, uintptr_t attacker, uint32_t flags, bool fromReaction) {
     const bool knifeOn = KnifeParryOn(), re6On = Re6ParryOn();
     if ((!knifeOn && !re6On) || !player || player != actors::Player(0) || Player1InNeckBreak()) return false;
@@ -1210,6 +1378,9 @@ bool ParryAttack(uintptr_t player, uintptr_t attacker, uint32_t flags, bool from
     const bool re6Press = re6On && g_re6PressTick && !KnifeParryOnly(attacker) &&
                           Since(g_re6PressTick) <= static_cast<DWORD>(g_re6Window.load(std::memory_order_relaxed) * 1000.0f);
     if (!knifePress && !re6Press) return false;
+    // No RE6 counter without stamina, the special ones included (user, 2026-11-12: "the RE6 counters are refused without stamina: the
+    // special counters must not be turned into the counter"): checked again at the parry, its stamina may have run out since the press.
+    if (re6Press && !knifePress && !StaminaAllows()) return false;
     if (!attacker) return false;
     // Blows of a listed enemy (melee) get the full parry; anything else that hits player 1 (thrown axes, crossbow
     // bolts, parasites - user, 2026-10-15) is stopped too, without stagger for the thrower. Not the players' own
@@ -1221,8 +1392,16 @@ bool ParryAttack(uintptr_t player, uintptr_t attacker, uint32_t flags, bool from
     const bool farMajini = IsMajini(attacker) && mem::SafeRead(reinterpret_cast<void*>(attacker + 0x30), thrower, sizeof(thrower)) &&
                            mem::SafeRead(reinterpret_cast<void*>(player + 0x30), chris, sizeof(chris)) &&
                            std::hypot(thrower[0] - chris[0], thrower[2] - chris[2]) > kThrowerReach;
-    const bool melee = !farMajini && std::find(enemies.begin(), enemies.end(), attacker) != enemies.end();
-    const bool projectile = farMajini || ProjectileUnit(attacker);
+    bool melee = !farMajini && std::find(enemies.begin(), enemies.end(), attacker) != enemies.end();
+    // A weapon in a Majini's hand that hit: the Majini's blow (user, 2026-11-29: the reactions by the weapon held), not a projectile.
+    if (const uintptr_t holder = melee || farMajini ? 0 : HolderOfHeldWeapon(attacker);
+        holder && std::find(enemies.begin(), enemies.end(), holder) != enemies.end()) {
+        LOG("parry: %s %08X is held by %s %08X: its holder's blow", ClassName(attacker), static_cast<unsigned>(attacker), ClassName(holder),
+            static_cast<unsigned>(holder));
+        attacker = holder;
+        melee = true;
+    }
+    const bool projectile = !melee && (farMajini || ProjectileUnit(attacker));
     const char* attackerClass = ClassName(attacker);
     const bool stageObject = !melee && attackerClass && std::strncmp(attackerClass, "uOm", 3) == 0;
     const bool hazard = ((flags & kBlastHit) || stageObject) && !g_parryHazards.load(std::memory_order_relaxed);
@@ -1233,7 +1412,39 @@ bool ParryAttack(uintptr_t player, uintptr_t attacker, uint32_t flags, bool from
             static_cast<unsigned>(attacker), attackerClass, flags);
         return false;
     }
-    const bool re6 = re6Press && (!knifePress || g_re6PressTick >= g_pressTick);  // the latest press decides
+    bool re6 = re6Press && (!knifePress || g_re6PressTick >= g_pressTick);  // the latest press decides
+    // Not on the Ndesu (user, 2026-11-23: "the RE6 counters should not work on the Ndesu"): its body uEm45 and its parasites uEm4502 - a
+    // knife parry pressed as well stays.
+    if (re6 && attackerClass && (std::strcmp(attackerClass, "uEm45") == 0 || std::strcmp(attackerClass, "uEm4502") == 0)) {
+        if (!knifePress) {
+            LOG("parry RE6 refused: the Ndesu's blow (%s %08X)", attackerClass, static_cast<unsigned>(attacker));
+            return false;
+        }
+        re6 = false;
+    }
+    // RE9's axe in hand on another enemy than a Majini (user, 2026-11-19: "the RE6 counter on the Executioner always plays the knife's
+    // animation with it: not with the axe, it must be a knife parry"): the knife parry's riposte and reactions instead (RE9's axe counters
+    // are the Majini's).
+    const bool axeKnifeParry = re6 && melee && !IsMajini(attacker) && IsRe9Axe(PlayerHeldItem(player));
+    if (axeKnifeParry) {
+        g_re6PressTick = 0;
+        re6 = false;
+        LOG("parry RE6: RE9's axe in hand on %s %08X, not a Majini: the knife parry instead", attackerClass, static_cast<unsigned>(attacker));
+    }
+    // "Réactions des ennemis" (user, 2026-11-29): this blow's row for the parry made (not the RE6 counter: its own settings).
+    const int tableKind = axeKnifeParry ? kRiposteKnife : !re6 && g_pressAuto ? g_autoKind.load(std::memory_order_relaxed) : RiposteKind();
+    const int tableUse = re6 ? -1 : TableUse(player, tableKind);
+    const parry_reactions::Plan plan =
+        tableUse >= 0 ? parry_reactions::PlanFor(attacker, melee, melee ? g_tableAction : -1, tableUse, true) : parry_reactions::Plan{};
+    if (plan.Is(parry_reactions::Kind::Taken)) {
+        // "Coup pris": the parry fails, the blow lands (its press used, as by a parry).
+        g_pressTick = 0;
+        g_pressAuto = false;
+        LOG("parry refused by the reactions table (%s): %s %08X's blow lands",
+            tableUse == parry_reactions::kRe7 ? "RE7" : tableUse == parry_reactions::kAxe ? "axe" : "knife", ClassName(attacker),
+            static_cast<unsigned>(attacker));
+        return false;
+    }
     if (re6) g_re6PressTick = 0;
     else g_pressTick = 0;  // one blow per press
     g_parriedTick = Stamp();
@@ -1243,7 +1454,7 @@ bool ParryAttack(uintptr_t player, uintptr_t attacker, uint32_t flags, bool from
     if (fromReaction && mem::Read(player + 0x1364, health) && health < g_lastHealth && (health > 0 || IsChainsaw(attacker)))
         mem::Write(player + 0x1364, g_lastHealth);  // the blow was already taken off before its reaction
     // The automatic parry's own riposte (its press), else the option's.
-    const int kind = !re6 && g_pressAuto ? g_autoKind.load(std::memory_order_relaxed) : RiposteKind();
+    const int kind = tableKind;
     if (!re6) g_pressAuto = false;
     // Not Jill's throw (always thrown in her second part) even with the slash riposte.
     const bool grab = (flags & 0x40000000) != 0;  // a grab parried (ParryGrab, or its hit)
@@ -1256,7 +1467,11 @@ bool ParryAttack(uintptr_t player, uintptr_t attacker, uint32_t flags, bool from
     else if (kind == kRiposteGuard && StaminaStrict()) StaminaSpendRe7Guard();
     // "Durabilité du couteau" (user, 2026-10-27): the knife parry wears the knife, not Wesker's guard, Jill's throw nor
     // the RE6 counter.
-    if (!re6 && kind == kRiposteKnife) KnifeWearParry();
+    // The table's own cost (0: none) for its three parries.
+    // Its slider's top (kCostBreak): the weapon broken whatever durability it has left (Wear refuses an indestructible one).
+    if (!re6 && plan.cost >= 0)
+        KnifeWearParryUnits(plan.cost >= parry_reactions::kCostBreak ? 1.0e9f : static_cast<float>(plan.cost));
+    else if (!re6 && kind == kRiposteKnife) KnifeWearParry();
     // A parry cuts the move playing (user, 2026-11-09: "despite the RE6 counter's sound and ring, Chris plays his free melee instead
     // of the counter", then "if the parry fires, the move playing is cut"): the RE6 melee started from the same press, or any trainer
     // move, stopped so that the riposte starts.
@@ -1269,9 +1484,17 @@ bool ParryAttack(uintptr_t player, uintptr_t attacker, uint32_t flags, bool from
         if (melee && mem::SafeRead(reinterpret_cast<void*>(attacker + 0x30), at, sizeof(at))) FacePlayerTowards(player, at);
         CancelQuickShot();   // the same press raised the weapon ("Tir sans viser")
         CancelQuickKnife();  // or drew the knife (the quick knife on the attack key)
-        if (melee && grab && g_re6Sweep.load(std::memory_order_relaxed) && PlayRe6Sweep(attacker)) {
+        // Only a bare-handed rush (user, 2026-11-12: "the sweep only for the bare-handed rushes, for this option too"): a grab on the spot gets the counter.
+        if (melee && grab && g_re6Sweep.load(std::memory_order_relaxed) && Re6GrabRushed(attacker) && PlayRe6Sweep(attacker)) {
             PlayParrySound(false, -1);
             LOG("parry RE6: the grab of %s %08X swept", ClassName(attacker), static_cast<unsigned>(attacker));
+            return true;
+        }
+        // A rush (user, 2026-11-12: "RE6's sweep on every rush; on a rush only the normal counter plays"): its dash attacks, the shield
+        // tackle, the dash grab; a blade's rush keeps the machete disarm (below) with "Désarmement au couteau : seulement sur les ruées".
+        if (melee && g_re6RushSweep.load(std::memory_order_relaxed) && Re6RushForSweep(attacker) && PlayRe6Sweep(attacker)) {
+            PlayParrySound(false, -1);
+            LOG("parry RE6: the rush of %s %08X swept", ClassName(attacker), static_cast<unsigned>(attacker));
             return true;
         }
         if (WeskerSweepRoll(player, attacker, melee, "RE6")) {
@@ -1380,8 +1603,7 @@ bool ParryAttack(uintptr_t player, uintptr_t attacker, uint32_t flags, bool from
         if (kind == kRiposteGuard) {
             PlayGuardRiposte();
         } else {
-            AimInFront(player);
-            Request(player, kSlashAction, 0);
+            PlayPerfectParry(0);  // the knife riposte: Leon's perfect parry (RE4 Remake) where he faces
         }
         g_riposteTick = Stamp();
         LOG("parry (%s): %s %08X (flags %08X) stopped, slash on the spot", fromReaction ? "reaction" : "damage",
@@ -1394,7 +1616,7 @@ bool ParryAttack(uintptr_t player, uintptr_t attacker, uint32_t flags, bool from
     }
     // Jill's second part: the knife parry and Wesker's guard throw her too (user, 2026-10-26): her native Caught, after
     // which she stays down under the device threshold (jill_device.cpp); a reaction of the trainer's could not hold her.
-    if ((kind == kRiposteThrow || IsJill2(attacker)) && WeskerCanThrow(attacker)) {
+    if ((kind == kRiposteThrow || (IsJill2(attacker) && plan.Is(parry_reactions::Kind::Default))) && WeskerCanThrow(attacker)) {
         PlayParrySound(false, -1);  // Jill's throw: RE6's
         RequestThrowRiposte(attacker);
         LOG("parry (%s, health %d / before %d): %s %08X, Jill's throw", fromReaction ? "reaction" : "damage", health,
@@ -1423,17 +1645,50 @@ bool ParryAttack(uintptr_t player, uintptr_t attacker, uint32_t flags, bool from
         }
         LOG("parry: Josh's counter refused on %s %08X, the knife slash", ClassName(attacker), static_cast<unsigned>(attacker));
     }
+    // A Majini's plaga eating parried with the knife (user, 2026-11-15): Leon's grab parry B, the knife reversed, the Majini held until the
+    // knife comes out, then its counter reaction (wesker_moves.cpp).
+    if (kind == kRiposteKnife && plan.Is(parry_reactions::Kind::Default) && StartPlagaEatParry(attacker)) {
+        PlayParrySound(false, kind, true);
+        g_riposteTick = Stamp();
+        LOG("parry (%s): %s %08X's plaga eating, Leon's grab parry A", fromReaction ? "reaction" : "damage", ClassName(attacker),
+            static_cast<unsigned>(attacker));
+        return true;
+    }
+    // RE9's axe counter (user, 2026-11-19): its pair takes the Majini at once - no parried state first (its arm hit pushed the Majini
+    // away: "it no longer plays its synchronised part, it is pushed away instead").
+    // Its grabs too (user, 2026-11-19: "it must work on the Majini that grab").
+    if (kind == kRiposteKnife && (plan.Is(parry_reactions::Kind::Default) || plan.Is(parry_reactions::Kind::AxeCounter)) &&
+        PlayAxeCounter(player, attacker)) {
+        PlayParrySound(false, kind, grab);
+        g_riposteTick = Stamp();
+        LOG("parry (%s): %s %08X, RE9's axe counter", fromReaction ? "reaction" : "damage", ClassName(attacker), static_cast<unsigned>(attacker));
+        return true;
+    }
     // The chosen state, the head stagger for a Majini that has none of them (a parasite out).
     const int state = (kind == kRiposteGuard ? g_parryStateRe7 : g_parryStateRe4).load(std::memory_order_relaxed);
-    bool staggered = ForceMajiniState(attacker, state) || HeadStagger(attacker);
-    if (!staggered && IsExecutioner(attacker)) {
+    // The table's reaction in place of these (its "Ignoré": none).
+    const bool tableReaction = !plan.Is(parry_reactions::Kind::Default) && !plan.Is(parry_reactions::Kind::AxeCounter);
+    bool nativeCounter = false;
+    bool staggered = tableReaction ? !plan.Is(parry_reactions::Kind::Ignored) &&
+                                         PlayTableReaction(player, attacker, *plan.reaction, nativeCounter)
+                                   : ForceMajiniState(attacker, state) || HeadStagger(attacker);
+    if (tableReaction)
+        LOG("parry: the reactions table's %s on %s %08X: %s", plan.reaction->code, ClassName(attacker), static_cast<unsigned>(attacker),
+            staggered ? "played" : "no reaction");
+    if (nativeCounter) {  // Wesker's own counter takes Chris: no riposte over it
+        PlayParrySound(false, kind, grab);
+        LOG("parry (%s): Wesker %08X countered natively (reactions table)", fromReaction ? "reaction" : "damage",
+            static_cast<unsigned>(attacker));
+        return true;
+    }
+    if (!tableReaction && !staggered && IsExecutioner(attacker)) {
         const int reaction = g_executionerReaction.load(std::memory_order_relaxed);
         if (reaction >= 0 && reaction < 3) {
             Request(attacker, kExecutionerReactions[reaction], 1);
             staggered = true;
         }
     }
-    if (!staggered && IsChainsaw(attacker)) {
+    if (!tableReaction && !staggered && IsChainsaw(attacker)) {
         const int reaction = g_chainsawReaction.load(std::memory_order_relaxed);
         if (reaction >= 0 && reaction < 4) {
             const bool legs = kChainsawReactions[reaction] == kChainsawLegs;
@@ -1445,14 +1700,14 @@ bool ParryAttack(uintptr_t player, uintptr_t attacker, uint32_t flags, bool from
             staggered = true;
         }
     }
-    if (!staggered && IsReaper(attacker)) {
+    if (!tableReaction && !staggered && IsReaper(attacker)) {
         const int reaction = g_reaperReaction.load(std::memory_order_relaxed);
         if (reaction >= 0 && reaction < kReaperReactionCount) {
             Request(attacker, kReaperReactions[reaction], 1);
             staggered = true;
         }
     }
-    if (!staggered && IsWesker(attacker)) {
+    if (!tableReaction && !staggered && IsWesker(attacker)) {
         const int reaction = g_weskerKnifeReaction.load(std::memory_order_relaxed);
         if (reaction >= 0 && reaction < 3) {
             uintptr_t target = 0;
@@ -1468,14 +1723,19 @@ bool ParryAttack(uintptr_t player, uintptr_t attacker, uint32_t flags, bool from
         }
     }
     PlayParrySound(!staggered, kind, grab);
-    if (grab && kind == kRiposteKnife) GrabParryDamage(player, attacker);
+    // The riposte's damage: the table's "oui" / "non", else the parry's own (none on an ignored blow).
+    const int damage = plan.damage ? plan.damage : plan.Is(parry_reactions::Kind::Ignored) ? 2 : 0;
+    if (grab && kind == kRiposteKnife && damage != 2) GrabParryDamage(player, attacker);
     if (kind == kRiposteGuard) {
         float at[3]{};
         if (mem::SafeRead(reinterpret_cast<void*>(attacker + 0x30), at, sizeof(at))) FacePlayerTowards(player, at);
+        if (damage == 1 && !grab) PerfectParryDamage(player, attacker, false);
         PlayGuardRiposte();
     } else {
-        AimAt(player, attacker);
-        Request(player, kSlashAction, 0);
+        // The knife riposte (user, 2026-11-12): Leon's perfect parry of RE4 Remake in place of the game's attack_knife_flying 0x3E, the
+        // knife in hand; its damage (the free melee table's row) only on a bare-handed attacker - a grab keeps its own knife damage.
+        if (!grab && damage != 2) PerfectParryDamage(player, attacker, damage == 1 ? false : AttackerArmed(attacker));
+        PlayPerfectParry(attacker);
     }
     g_pendingStagger = attacker;
     g_pendingTick = now;
@@ -1491,6 +1751,28 @@ bool ParryAttack(uintptr_t player, uintptr_t attacker, uint32_t flags, bool from
 // refused (quick_knife.cpp hook) when a blow now would be parried (the window open after a press, his state allowing a
 // parry) or a parry just happened (0.4 s). The weapon's impact sound (e.g. se_wp55 2 on the Majini's weapon) and his
 // pain sounds (se_pl00 0x2E / 0x05) did not play on the parried blows: the parry already stops them.
+// The reactions table makes this enemy's blow land ("Coup pris") for the parry the open knife window would make: its blood and its holds
+// not spared. `action`: the attack being asked (-1: its current one).
+bool TableTakes(uintptr_t attacker, int action) {
+    if (!attacker || !KnifeParryOn() || !g_pressTick ||
+        Since(g_pressTick) > static_cast<DWORD>(g_window.load(std::memory_order_relaxed) * 1000.0f))
+        return false;
+    const uintptr_t p1 = actors::Player(0);
+    const int use = p1 ? TableUse(p1, g_pressAuto ? g_autoKind.load(std::memory_order_relaxed) : RiposteKind()) : -1;
+    if (use < 0) return false;
+    if (const uintptr_t holder = HolderOfHeldWeapon(attacker)) attacker = holder;
+    const auto enemies = actors::Enemies();
+    const bool melee = std::find(enemies.begin(), enemies.end(), attacker) != enemies.end();
+    return parry_reactions::PlanFor(attacker, melee, melee ? action : -1, use, false).Is(parry_reactions::Kind::Taken);
+}
+
+bool ParryAttackAs(uintptr_t p, uintptr_t enemy, int action) {
+    g_tableAction = action;
+    const bool parried = ParryAttack(p, enemy, 0x40000000, false);
+    g_tableAction = -1;
+    return parried;
+}
+
 bool ParrySparesBlood(uintptr_t player) {
     const bool knifeOn = KnifeParryOn(), re6On = Re6ParryOn();
     if ((!knifeOn && !re6On) || !player || player != actors::Player(0)) return false;
@@ -1501,10 +1783,16 @@ bool ParrySparesBlood(uintptr_t player) {
     if ((g_autoKnifeOn.load(std::memory_order_relaxed) || g_autoRe6On.load(std::memory_order_relaxed)) &&
         PendingProjectileHit(player))
         return true;
-    return (knifeOn && g_pressTick &&
-            Since(g_pressTick) <= static_cast<DWORD>(g_window.load(std::memory_order_relaxed) * 1000.0f)) ||
-           (re6On && g_re6PressTick &&
-            Since(g_re6PressTick) <= static_cast<DWORD>(g_re6Window.load(std::memory_order_relaxed) * 1000.0f));
+    const bool knifeOpen = knifeOn && g_pressTick &&
+                           Since(g_pressTick) <= static_cast<DWORD>(g_window.load(std::memory_order_relaxed) * 1000.0f);
+    const bool re6Open = re6On && g_re6PressTick &&
+                         Since(g_re6PressTick) <= static_cast<DWORD>(g_re6Window.load(std::memory_order_relaxed) * 1000.0f);
+    if (knifeOpen && !re6Open) {
+        uintptr_t hit = 0;
+        uint8_t valid = 0;
+        if (mem::Read(player + 0x129C, hit) && hit && mem::Read(hit + 0x48, valid) && valid && TableTakes(Attacker(hit), -1)) return false;
+    }
+    return knifeOpen || re6Open;
 }
 
 // rocket_catch.cpp: the RPG Majini's rocket within reach. Caught on the knife parry's press only, whatever its riposte
@@ -1599,6 +1887,7 @@ void TickSpiderFall() {
 // action_log.cpp's player request hook: a player's release startle 0x83 within 1.5 s of a parried spider's fall (players
 // 1 and 2 alike: user, 2026-10-27).
 bool ParryRefusesPlayerAction(uintptr_t player, int action) {
+    if (PlagaParryRefusesHold(player, action)) return true;  // wesker_moves.cpp: the parried plaga's catch
     const DWORD tick = g_spiderFallTick.load(std::memory_order_relaxed);
     if (action != 0x83 || !tick || Since(tick) >= 1500 || actors::PlayerIndex(player) < 0) return false;
     LOG("parry: player %d's release startle 0x83 refused (parried spider falling)", actors::PlayerIndex(player) + 1);
@@ -1606,7 +1895,12 @@ bool ParryRefusesPlayerAction(uintptr_t player, int action) {
 }
 
 bool ParryRefusesEnemyAction(uintptr_t enemy, int action) {
+    if (PlagaParryRefusesEnemy(enemy, action)) return true;  // wesker_moves.cpp: the parried plaga's bite
     if (!KnifeParryOn() && !Re6ParryOn()) return false;
+    // "Coup pris" in the reactions table for its attack (user, 2026-11-29): nothing of it refused, its hold goes through as its blow.
+    const bool re6Open = Re6ParryOn() && g_re6PressTick &&
+                         Since(g_re6PressTick) <= static_cast<DWORD>(g_re6Window.load(std::memory_order_relaxed) * 1000.0f);
+    if (!(g_parriedTick && Since(g_parriedTick) < 2000 && enemy == g_parriedAttacker) && !re6Open && TableTakes(enemy, -1)) return false;
     if (IsSpiderCatch(enemy, action)) {
         const uintptr_t p1 = actors::Player(0);
         // Its leap keeps touching him for a while: refused during the riposte too (1.5 s after the parry).
@@ -1648,7 +1942,7 @@ bool ParryRefusesEnemyAction(uintptr_t enemy, int action) {
             LOG("parry: Lost in Nightmares' Wesker %08X's hold %X refused (parried)", static_cast<unsigned>(enemy), action);
             return true;
         }
-        if (!close || !ParrySparesBlood(p1) || !ParryAttack(p1, enemy, 0x40000000, false)) return false;
+        if (!close || !ParrySparesBlood(p1) || !ParryAttackAs(p1, enemy, action)) return false;
         LOG("parry: Lost in Nightmares' Wesker %08X's hold %X parried", static_cast<unsigned>(enemy), action);
         return true;
     }
@@ -1663,7 +1957,7 @@ bool ParryRefusesEnemyAction(uintptr_t enemy, int action) {
             return true;
         }
         // The parry itself here, as a grab hit would give it (her catch holds him before any hit).
-        if (!close || !ParrySparesBlood(p1) || !ParryAttack(p1, enemy, 0x40000000, false)) return false;
+        if (!close || !ParrySparesBlood(p1) || !ParryAttackAs(p1, enemy, action)) return false;
         LOG("parry: Jill %08X's catch parried", static_cast<unsigned>(enemy));
         return true;
     }
@@ -2042,6 +2336,7 @@ bool ForceMajiniState(uintptr_t enemy, int state) {
 // closed once it is over (a melee move taken from them included).
 void ArmPromptTick() {
     StandingArmTick();
+    NoPromptRecoilTick();
     EffectTryTick();
     const uintptr_t enemy = g_armPromptEnemy.load(std::memory_order_relaxed);
     if (!enemy) return;
@@ -2175,8 +2470,8 @@ bool SetAutoParry(bool knife, bool re6) {
 // automatique ne se déclenchera pas"), nor while the stamina refuses it, as a press.
 bool AutoParryPress(int kind) {
     if (!g_autoKnifeOn.load(std::memory_order_relaxed) || RiposteKindNow() < 0) return false;  // "Aucune": none at all
-    if (kind == kRiposteKnife && KnifeUnusable(0)) return false;
-    if (!(StaminaAllows() || (kind == kRiposteGuard && !StaminaStrict()))) return false;
+    if (kind == kRiposteKnife && (KnifeUnusable(0) || !ParryKnifeReady(actors::Player(0)))) return false;
+    if (!ParryStaminaOk(kind)) return false;
     g_autoKind = std::clamp(kind, 0, 3);
     g_pressAuto = true;
     g_pressTick = Stamp();
@@ -2256,17 +2551,37 @@ void TickParrySphere() {
 
 // The Parade tab (user, 2026-11-01): the per-character table above its options.
 void DrawParryPanel() {
-    ImGui::SeparatorText(i18n::Tr("Par personnage"));
-    ImGui::TextDisabled(i18n::Tr("La riposte de la parade et le contre de la parade RE6 selon le personnage joué (« Aucune » : "
-                        "il ne pare pas ainsi)."));
-    DrawCharacterChoices("parry_kinds", { { "Parade", "combat.parry_kind_" }, { "Parade RE6", "combat.parry_re6_kind_" },
-                                          { "Baïonnette (2 mains)", "combat.parry_re6_bayonet_" },
-                                          { "Aléatoire", "combat.parry_re6_random_" } });
-    ImGui::SeparatorText(i18n::Tr("Parades"));
-    DrawOptions("Parade");
+    if (!ImGui::BeginTabBar("parry tabs")) return;
+    if (ImGui::BeginTabItem(i18n::Tr("Parades"))) {
+        ImGui::SeparatorText(i18n::Tr("Par personnage"));
+        ImGui::TextDisabled(i18n::Tr("La riposte de la parade et le contre de la parade RE6 selon le personnage joué (« Aucune » : "
+                            "il ne pare pas ainsi)."));
+        DrawCharacterChoices("parry_kinds", { { "Parade", "combat.parry_kind_" }, { "Parade RE6", "combat.parry_re6_kind_" },
+                                              { "Baïonnette (2 mains)", "combat.parry_re6_bayonet_" },
+                                              { "Aléatoire", "combat.parry_re6_random_" },
+                                              { "Balayage : saisies", "combat.parry_re6_sweep_" },
+                                              { "Balayage : ruées", "combat.parry_re6_rush_sweep_" },
+                                              { "Contres spéciaux", "combat.parry_re6_special_" },
+                                              { "Désarmement : ruées seules", "combat.parry_re6_disarm_rush_" },
+                                              { "Roquettes", "combat.parry_rocket_" },
+                                              { "Feu, explosions, électricité", "combat.parry_hazards_" } });
+        ImGui::SeparatorText(i18n::Tr("Parades"));
+        DrawOptions("Parade");
+        ImGui::EndTabItem();
+    }
+    // "Réactions des ennemis" (user, 2026-11-29): the table by enemy and attack, then the reactions it falls back on.
+    if (ImGui::BeginTabItem(i18n::Tr("Réactions des ennemis"))) {
+        parry_reactions::DrawTab();
+        ImGui::SeparatorText(i18n::Tr("Réactions par défaut"));
+        ImGui::TextDisabled("%s", i18n::Tr("Ce que font les ennemis quand le tableau dit « Par défaut » (et toujours pour la parade RE6)."));
+        DrawOptions("Parade : réactions");
+        ImGui::EndTabItem();
+    }
+    ImGui::EndTabBar();
 }
 
 void RegisterParry() {
+    parry_reactions::Register();
     // The riposte's time also runs for the automatic parries alone.
     OnFrame([] {
         if (!actors::InGame()) return;
@@ -2280,8 +2595,11 @@ void RegisterParry() {
     });
     Feature& parry = Add({ .id = "combat.knife_parry", .name = "Parade au couteau (façon RE4 Remake)",
                            .help = "Appuie sur viser avec le couteau, le couteau rapide ou l'attaque au couteau juste "
-                                   "avant qu'un ennemi te frappe : le coup est paré (aucun dégât), Chris riposte d'un coup "
-                                   "de couteau et un Majini recule (prompt head flash, comme après l'aide du partenaire). Le curseur règle la "
+                                   "avant qu'un ennemi te frappe : le coup est paré (aucun dégât), Chris riposte avec la parade "
+                                   "parfaite de Leon (RE4 Remake) le couteau en main (celui en main, sinon celui de l'étui ; sans "
+                                   "couteau ni en main ni dans l'étui, pas de parade) et un Majini recule (prompt head flash, comme "
+                                   "après l'aide du partenaire). Ses dégâts se règlent dans la Mêlée libre (Leon (Remake), « Parade "
+                                   "parfaite ») et ne touchent qu'un ennemi à mains nues. Le curseur règle la "
                                    "fenêtre après l'appui. Les projectiles (haches, carreaux) et les parasites sont "
                                    "aussi parés, sans faire vaciller le lanceur. Les balles ennemies ne se parent pas. "
                                    "Une attaque qui entre dans la sphère autour de Chris (sa taille : Dodge) est parée "
@@ -2310,6 +2628,17 @@ void RegisterParry() {
         if (actors::InGame()) TickParryInput();
         if (actors::InGame()) TickSpiderFall();
     };
+    Add({ .id = "combat.parry_knife_no_stamina", .name = "Parade au couteau sans endurance",
+          .help = "Avec « Endurance » : cochée, la parade au couteau reste possible quand l'endurance est vide (pendant que l'arc "
+                  "rouge se remplit), à la touche comme en parade automatique ; seules les autres parades (projection de Jill, contre "
+                  "de Josh, parade façon RE6, garde de Wesker avec « Endurance stricte ») sont refusées. Décochée : la parade au "
+                  "couteau est refusée aussi.",
+          .category = "Parade", .kind = Kind::Toggle,
+          .set = [](bool on) {
+              g_knifeParryFree = on;
+              return true;
+          },
+          .available = [] { return game::IsSupported(); }, .defaultOn = true });
     Add({ .id = "combat.parry_no_quick_knife", .name = "Le couteau rapide ne déclenche pas la parade",
           .help = "Coché : la parade au couteau ne se déclenche plus avec le couteau rapide (sa touche, ou la touche "
                   "d'attaque avec « Couteau rapide sans viser ») : seulement en visant au couteau ou avec l'attaque au "
@@ -2325,12 +2654,14 @@ void RegisterParry() {
     // combat.parry_riposte), Chris's counter.
     const std::wstring ini = logx::DataDir() + L"\\settings.ini";
     const int oldRiposte = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"values", L"combat.parry_riposte", 0, ini.c_str())), 0, 2);
-    for (int c = 0; c < kCharacterCount; ++c) {
+    // Every settings row (settings_rows.hpp): an imported character's options start as its base character's saved ones (Chris / Jill:
+    // what it used before it had its own; user, 2026-11-30).
+    for (int c = 0; c < SettingsRowCount(); ++c) {
         g_parryKindOf[c] = -1;  // as the choices' index 0 until they are applied
         g_re6KindOf[c] = -1;
-        static const char* const kKeys[kCharacterCount] = { "chris", "sheva", "jill", "wesker", "josh", "excella", "barry", "rebecca" };
-        const std::string who = CharacterName(c);
-        Add({ .id = std::string("combat.parry_kind_") + kKeys[c], .name = "Parade de " + who,
+        const std::string who = CharacterName(c), key = SettingsRowKey(c), baseKey = SettingsRowKey(SettingsRowBase(c));
+        const bool imported = c >= kCharacterCount;
+        Add({ .id = "combat.parry_kind_" + key, .name = "Parade de " + who,
               .help = "Ce que fait " + who + " après une parade réussie (touches du couteau, « Parade au couteau » cochée). "
                       "Coup de couteau : la parade façon RE4 Remake. Garde de Wesker : la même parade, avec la garde de "
                       "Wesker au lieu du coup de couteau (RE7). Projection de Chris : il projette l'ennemi qui l'a attaqué "
@@ -2347,10 +2678,12 @@ void RegisterParry() {
                   g_parryKindOf[c] = kind;
                   return true;
               },
-              .value = static_cast<float>(oldRiposte + 1), .valueMin = 0, .valueMax = 4, .valueFormat = "%.0f",
+              .value = imported ? SavedSettingValue("combat.parry_kind_" + baseKey, static_cast<float>(oldRiposte + 1))
+                                : static_cast<float>(oldRiposte + 1),
+              .valueMin = 0, .valueMax = 4, .valueFormat = "%.0f",
               .choices = { "Aucune", "Coup de couteau (RE4 Remake)", "Garde de Wesker (RE7)", "Projection de Chris",
                            "Projection de Josh" } });
-        Add({ .id = std::string("combat.parry_re6_kind_") + kKeys[c], .name = "Parade RE6 de " + who,
+        Add({ .id = "combat.parry_re6_kind_" + key, .name = "Parade RE6 de " + who,
               .help = "Le contre que fait " + who + " avec la parade façon RE6 (touche d'attaque, « Parade façon RE6 » "
                       "cochée) : le contre de Chris ou celui de Sheva sur Wesker dans son combat (leurs lignes « Contre RE6 » "
                       "de la mêlée libre règlent ses dégâts, son critique...), ou une projection sur l'attaquant : celle de "
@@ -2365,12 +2698,13 @@ void RegisterParry() {
                   g_re6KindOf[c] = index - 1;
                   return true;
               },
-              .value = 1, .valueMin = 0, .valueMax = 9, .valueFormat = "%.0f",
+              .value = imported ? SavedSettingValue("combat.parry_re6_kind_" + baseKey, 1.0f) : 1.0f, .valueMin = 0, .valueMax = 9,
+              .valueFormat = "%.0f",
               .choices = { "Aucune", "Contre de Chris", "Contre de Sheva", "Projection de Chris", "Projection de Josh",
                            "Contre de Piers (RE6)", "Contre de Chris (RE6)", "Contre de Jake (RE6)", "Contre de Leon (RE6)",
                            "Contre d'Ada (RE6)" } });
         g_re6BayonetOf[c] = false;
-        Add({ .id = std::string("combat.parry_re6_bayonet_") + kKeys[c], .name = "Contre à la baïonnette de " + who + " (arme à deux mains)",
+        Add({ .id = "combat.parry_re6_bayonet_" + key, .name = "Contre à la baïonnette de " + who + " (arme à deux mains)",
               .help = "Coché : avec une arme à deux mains en main, la parade RE6 de " + who + " fait le contre à la baïonnette de RE6, quel "
                       "que soit le contre de la liste (ou du hasard) ; avec une autre arme, celui de la liste. Sans effet quand sa "
                       "parade RE6 est « Aucune ».",
@@ -2380,9 +2714,10 @@ void RegisterParry() {
                   g_re6BayonetOf[c] = on;
                   return true;
               },
-              .available = [] { return game::IsSupported(); } });
+              .available = [] { return game::IsSupported(); },
+              .defaultOn = imported && SavedSettingOn("combat.parry_re6_bayonet_" + baseKey, false) });
         g_re6RandomOf[c] = false;
-        Add({ .id = std::string("combat.parry_re6_random_") + kKeys[c], .name = "Parade RE6 aléatoire de " + who,
+        Add({ .id = "combat.parry_re6_random_" + key, .name = "Parade RE6 aléatoire de " + who,
               .help = "Coché : la riposte choisie pour la parade RE6 de " + who + " sort une fois sur deux ; les autres "
                       "fois, une des autres au hasard (contres de Chris et de Sheva, projections de Chris et de Josh, contres "
                       "de RE6), jamais « Aucune » ; celui à la baïonnette a sa propre case. Sans effet quand sa parade RE6 est "
@@ -2393,7 +2728,8 @@ void RegisterParry() {
                   g_re6RandomOf[c] = on;
                   return true;
               },
-              .available = [] { return game::IsSupported(); } });
+              .available = [] { return game::IsSupported(); },
+              .defaultOn = imported && SavedSettingOn("combat.parry_re6_random_" + baseKey, false) });
     }
     Feature& re6 = Add({ .id = "combat.parry_re6", .name = "Parade façon RE6 (touche attaque)",
                          .help = "Appuie sur la touche d'attaque (sans viser au couteau) juste avant qu'un ennemi te "
@@ -2431,7 +2767,7 @@ void RegisterParry() {
     Add({ .id = "combat.parry_state_re4", .name = "État du Majini paré (parade RE4, couteau)",
           .help = "Le prompt de corps à corps ouvert sur le Majini dont tu as paré le coup avec la riposte au couteau "
                   "(pas avec la garde de Wesker ni la projection), comme pour le tir rapide façon RE6.",
-          .category = "Parade", .kind = Kind::Choice,
+          .category = "Parade : réactions", .kind = Kind::Choice,
           .available = [] { return game::IsSupported(); },
           .choose = [](int index) {
               g_parryStateRe4 = index;
@@ -2449,7 +2785,7 @@ void RegisterParry() {
     Add({ .id = "combat.parry_state_re7", .name = "État du Majini paré (parade RE7, garde de Wesker)",
           .help = "Le prompt de corps à corps ouvert sur le Majini dont tu as paré le coup avec la riposte « Garde de "
                   "Wesker », comme pour le tir rapide façon RE6.",
-          .category = "Parade", .kind = Kind::Choice,
+          .category = "Parade : réactions", .kind = Kind::Choice,
           .available = [] { return game::IsSupported(); },
           .choose = [](int index) {
               g_parryStateRe7 = index;
@@ -2465,19 +2801,28 @@ void RegisterParry() {
                        "Bras + Arm (Arm Front de face, Arm Back de dos)",
                        "Bras + Leg (Leg Front de face, Leg Back de dos)", "Bras + Leg Front (de face comme de dos)",
                        "Bras + Finisher" } });
-    Add({ .id = "combat.parry_re6_sweep", .name = "Parade RE6 : balayage contre les saisies",
-          .help = "Une saisie parée avec la parade façon RE6 : Chris la contre avec le balayage de RE6 au lieu de sa riposte, "
-                  "et le Majini tombe comme quand on lui tire dans la jambe pendant qu'il court.",
-          .category = "Parade", .kind = Kind::Toggle,
-          .set = [](bool on) {
-              g_re6Sweep = on;
-              return true;
-          },
-          .available = [] { return game::IsSupported(); } });
+    // The sweeps per character (user, 2026-12-01: in the per-character table), started at the single options' saved states.
+    AddPerCharacterToggle("combat.parry_re6_sweep_", "Parade RE6 : balayage contre les saisies",
+                          "Une saisie en courant (un Majini qui te fonce dessus à mains nues) parée avec la parade façon RE6 : Chris la "
+                          "contre avec le balayage de RE6 au lieu de sa riposte, et le Majini tombe comme quand on lui tire dans la jambe "
+                          "pendant qu'il court. Une saisie sur place garde le contre normal.",
+                          "Parade par personnage", "combat.parry_re6_sweep", false, [](int c, bool on) {
+                              g_re6SweepOf[c] = on;
+                              return true;
+                          });
+    AddPerCharacterToggle("combat.parry_re6_rush_sweep_", "Parade RE6 : balayage contre les ruées",
+                          "Un Majini qui te fonce dessus (ruée avec son arme, charge au bouclier, torche, saisie en courant...) et dont tu "
+                          "pares le coup avec la parade façon RE6 : Chris le fauche avec le balayage de RE6. Toutes les ruées, sauf celles "
+                          "au couteau ou à la faucille quand « Désarmement au couteau : seulement sur les ruées » est coché : elles gardent "
+                          "le désarmement.",
+                          "Parade par personnage", "combat.parry_re6_rush_sweep", true, [](int c, bool on) {
+                              g_re6RushSweepOf[c] = on;
+                              return true;
+                          });
     Add({ .id = "combat.parry_state", .name = "État du Majini paré (parade RE6)",
           .help = "Le prompt de corps à corps ouvert sur le Majini touché par le coup de poing du contre de la parade "
                   "façon RE6, comme pour le tir rapide façon RE6.",
-          .category = "Parade", .kind = Kind::Choice,
+          .category = "Parade : réactions", .kind = Kind::Choice,
           .available = [] { return game::IsSupported(); },
           .choose = [](int index) {
               g_parryState = index;
@@ -2496,7 +2841,7 @@ void RegisterParry() {
           .help = "Ce que fait le bourreau quand tu pares son coup ou sa saisie avec le couteau ou la garde de Wesker "
                   "(il ne perd jamais de vie). À genoux : il ouvre un corps à corps. Recul : il recule d'un pas. Coup "
                   "reçu : sa réaction aux coups, avec du sang. Aucune : son attaque est seulement coupée.",
-          .category = "Parade", .kind = Kind::Choice,
+          .category = "Parade : réactions", .kind = Kind::Choice,
           .available = [] { return game::IsSupported(); },
           .choose = [](int index) {
               g_executionerReaction = index;
@@ -2509,7 +2854,7 @@ void RegisterParry() {
                   "coups, qui ouvre un corps à corps. Sonné : il est complètement sonné et ouvre son combo. Contre "
                   "natif : la réaction du contre du jeu, il tombe puis se relève. Aucune : son attaque est seulement "
                   "coupée.",
-          .category = "Parade", .kind = Kind::Choice,
+          .category = "Parade : réactions", .kind = Kind::Choice,
           .available = [] { return game::IsSupported(); },
           .choose = [](int index) {
               g_weskerReaction = index;
@@ -2524,7 +2869,7 @@ void RegisterParry() {
                   "il est complètement sonné et ouvre son combo. Contre natif : le contre du jeu à la place de la riposte, "
                   "il tombe puis se relève. Aucune : son attaque est seulement coupée. Son balayage paré donne toujours "
                   "une roulade arrière, sans réaction.",
-          .category = "Parade", .kind = Kind::Choice,
+          .category = "Parade : réactions", .kind = Kind::Choice,
           .available = [] { return game::IsSupported(); },
           .choose = [](int index) {
               g_weskerKnifeReaction = index;
@@ -2538,7 +2883,7 @@ void RegisterParry() {
                   "RE6, au coup de poing de Chris. Sonnée : comme une balle sur son device, ce qui ouvre sa projection. "
                   "La parade au couteau et la garde de Wesker, elles, la projettent toujours (elle reste au sol si son "
                   "device est sous le seuil).",
-          .category = "Parade", .kind = Kind::Choice,
+          .category = "Parade : réactions", .kind = Kind::Choice,
           .available = [] { return game::IsSupported(); },
           .choose = [](int index) {
               g_jillRe6Reaction = index;
@@ -2553,7 +2898,7 @@ void RegisterParry() {
                   "Vacille : son coup reçu, puis sa réaction aux tirs dans les jambes. Corps à corps : il ouvre un "
                   "prompt. Coup reçu : sa "
                   "réaction aux coups, un recul sans prompt. Aucune : son attaque est seulement coupée.",
-          .category = "Parade", .kind = Kind::Choice,
+          .category = "Parade : réactions", .kind = Kind::Choice,
           .available = [] { return game::IsSupported(); },
           .choose = [](int index) {
               g_chainsawReaction = index;
@@ -2566,7 +2911,7 @@ void RegisterParry() {
           .help = "Ce que fait le Reaper quand tu pares son coup ou son exécution. Seule la parade au couteau le pare (pas "
                   "la parade façon RE6). Chaque choix est une de ses propres actions (son nom dans le jeu entre "
                   "parenthèses). Aucune : son attaque est seulement coupée.",
-          .category = "Parade", .kind = Kind::Choice,
+          .category = "Parade : réactions", .kind = Kind::Choice,
           .available = [] { return game::IsSupported(); },
           .choose = [](int index) {
               g_reaperReaction = index;
@@ -2772,7 +3117,7 @@ void RegisterParry() {
         };
         sparkEffect.tick = [ep, k] { g_sparkEffect[k].store(static_cast<int>(ep->value + 0.5f), std::memory_order_relaxed); };
     }
-    OnHud(DrawParryRing);
+    OnHud(HudKind::Prompt, DrawParryRing);
     Add({ .id = "combat.parry_riposte_hurts", .name = "La riposte blesse les autres ennemis",
           .help = "Coché : le coup de couteau qui suit une parade blesse les ennemis autour (seul l'ennemi paré est "
                   "épargné). Décoché : la riposte ne blesse personne.",
@@ -2782,16 +3127,20 @@ void RegisterParry() {
               return true;
           },
           .available = [] { return game::IsSupported(); } });
-    Add({ .id = "combat.parry_hazards", .name = "Parade contre le feu, les explosions et l'électricité",
-          .help = "Coché : toute parade arrête aussi les explosions (barils, grenades, dynamite), le feu et les arcs "
-                  "électriques du décor. Décoché : ils ne se parent pas. Les haches et carreaux lancés par les ennemis "
-                  "se parent toujours.",
-          .category = "Parade", .kind = Kind::Toggle,
-          .set = [](bool on) {
-              g_parryHazards = on;
-              return true;
-          },
-          .available = [] { return game::IsSupported(); } });
+    AddPerCharacterToggle("combat.parry_hazards_", "Parade contre le feu, les explosions et l'électricité",
+                          "Coché : toute parade arrête aussi les explosions (barils, grenades, dynamite), le feu et les arcs "
+                          "électriques du décor. Décoché : ils ne se parent pas. Les haches et carreaux lancés par les ennemis "
+                          "se parent toujours.",
+                          "Parade par personnage", "combat.parry_hazards", false, [](int c, bool on) {
+                              g_parryHazardsOf[c] = on;
+                              return true;
+                          });
+    OnFrame([] {  // player 1's character's
+        const int row = std::clamp(Player1SettingsRow(), 0, kMaxSettingsRows - 1);
+        g_re6Sweep = g_re6SweepOf[row].load(std::memory_order_relaxed);
+        g_re6RushSweep = g_re6RushSweepOf[row].load(std::memory_order_relaxed);
+        g_parryHazards = g_parryHazardsOf[row].load(std::memory_order_relaxed);
+    });
     Add({ .id = "combat.parry_dying", .name = "Parade en mourant",
           .help = "Coché : on peut aussi parer en mode mourant (le couteau y est sorti). Décoché : pas de parade en "
                   "mourant.",
@@ -2810,6 +3159,9 @@ void RegisterParry() {
               return true;
           },
           .available = [] { return game::IsSupported(); } });
-    AddPanel("Parade", DrawParryPanel, { "Parade", "Parade par personnage" }, false, true);
+    AddPanel("Parade", DrawParryPanel, { "Parade", "Parade par personnage", "Parade : réactions" }, false, true);
 }
+
+// wesker_moves.cpp: the last knife parry's press was the normal aim's with an inventory knife in hand (its riposte keeps that knife).
+bool ParryFromInventoryKnife() { return g_parryFromInventory.load(std::memory_order_relaxed); }
 }  // namespace features

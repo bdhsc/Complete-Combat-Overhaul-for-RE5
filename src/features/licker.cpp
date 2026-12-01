@@ -28,11 +28,15 @@
 #include <MinHook.h>
 #include <imgui.h>
 
+#include <algorithm>
 #include <atomic>
+#include <cstdio>
 #include <cstring>
 #include <string>
+#include <vector>
 
 namespace features {
+bool EscapeCooldown(uintptr_t enemy);  // wesker_moves.cpp: just out of a knife escape (2.5 s): nothing forced on it
 bool EnsurePlayerDamageHook();  // player.cpp: SubHealth hooks (actors and players)
 bool EnsureEnemyActionHook();   // action_log.cpp: the enemies' request core hook (RVA 0x759030)
 const char* UnitClassName(uintptr_t object);  // parry.cpp: its DTI class name
@@ -40,6 +44,20 @@ bool StartReversedNeckBreak(uintptr_t majini);  // wesker_moves.cpp: a failed ba
 float WorldTimeSpeed();         // time_speed.cpp: sFps +0x2C, the world's time speed (the inventory's slow motion too)
 bool PauseMenuIsShown();        // pickup.cpp: the pause menu on screen
 bool EnsurePauseMenuWatch();    // pickup.cpp: its watch
+uint16_t PlayerHeldItem(uintptr_t player);  // knife.cpp
+bool IsKnifeItem(uint16_t id);              // inventory.cpp
+bool KnifeUnusable(int playerIndex);        // inventory.cpp: "Rien" or its knife broken, no inventory knife in hand
+bool KnifeSlotHoldsKnife(int playerIndex);  // inventory.cpp: the sheath's highlighted place holds a knife
+bool SheathKnifeBroken(int player);         // knife_icon.cpp
+uint16_t KnifeSlotItem(int playerIndex);    // inventory.cpp: the knife slot's item (the sheath's highlighted place)
+int SheathActivePlace(int playerIndex);     // inventory.cpp: the highlighted place
+int SheathPlaceCount();                     // inventory.cpp
+uint16_t SheathPlaceItem(int playerIndex, int place);  // inventory.cpp: a place's item (0 the main one), 0 empty
+void KnifeWearUnits(int player, float units, const char* what);  // knife_icon.cpp: "Durabilité du couteau"
+bool RawButtonHeld(int button, int pad);    // quick_knife.cpp: as the player really holds it
+int Player1Pad();                           // movement.cpp
+bool PadHeldMask(uint32_t& mask);           // movement.cpp
+void RequestKnifeGrabEscape(uintptr_t holder);  // wesker_moves.cpp: Leon's knife escape once the game let player 1 go
 
 namespace {
 
@@ -70,6 +88,16 @@ constexpr DWORD kMinHoldMsOf[kHolderKinds] = { kMinHoldMs, 200, 300 };
 constexpr const char* kHolderNames[kHolderKinds] = { "licker", "axe man", "spider parasite" };
 constexpr uint32_t kReleaseReactions[] = { 0x1D, 0x1C, 0x02 };
 std::atomic<int> g_releaseReaction{ 0 };
+
+}  // namespace
+// The Executioner (uEm20) or Lost in Nightmares' axe man (uEm27, the Executioner's cEm20 actions): wesker_moves.cpp's knife escape plays
+// Mendez's (RE4 Remake) against them.
+bool ExecutionerLike(uintptr_t enemy) {
+    uintptr_t vtable = 0;
+    const uintptr_t base = reinterpret_cast<uintptr_t>(mem::Base());
+    return enemy && mem::Read(enemy, vtable) && (vtable == base + 0xB748A8 || vtable == base + kHangerVtableRva);
+}
+namespace {
 
 uint32_t ReleaseReaction() {
     const int r = g_releaseReaction.load(std::memory_order_relaxed);
@@ -191,6 +219,29 @@ bool PadTriggered(int button, int pad) {
 std::atomic<bool> g_autoEscape{ false };
 std::atomic<bool> g_easyStruggle{ false };
 std::atomic<float> g_easyFactor{ 3.0f };
+// "Désaisie au couteau (Leon, RE4 Remake)" (user, 2026-11-12: "escape from any grab as long as there is a knife in the current sheath or
+// the sheath in hand, with this animation [Leon's RE4 Remake knife escape]; during the grabs an attack prompt must appear to trigger the
+// escape, as well as the usual mashing; later other RE4 Remake animations better suited to the dogs or the Executioner, for now the same one
+// for every escape; a slider for the durability it uses, down to 0 to make it free" - durability, not stamina). While player 1 is held - a
+// struggle prompt of the game's on screen (a Majini from the front - not its back hold -, a dog, a licker's tongue...) or a trainer hold of this file
+// (the licker's pounce, the axe man, the spider parasite) - with a usable knife (in hand, or in the sheath's highlighted place), the
+// trainer's prompt asks for the attack key. Pressed: the game's struggle won at its next update (its gauge full, as "Échappements
+// automatiques"), a trainer hold's escape asked once it is settled; then Leon's knife escape on player 1 (wesker_moves.cpp: the knife put in
+// his hand for it) and the knife worn by the slider's units ("Durabilité du couteau"). Not while dying without "Se débattre en étant
+// mourant" (no struggle then).
+constexpr int kFireButton = 0x0E;           // the game's attack button
+std::atomic<bool> g_knifeEscapeOn{ false };
+std::atomic<float> g_knifeEscapeWear{ 5.0f };
+std::atomic<bool> g_knifeWin{ false };      // player 1's next struggle update is won (Struggle, game thread)
+std::atomic<bool> g_knifeWon{ false };      // it was (Struggle -> TickKnifeEscape)
+std::atomic<bool> g_knifePrompt{ false };   // the prompt on screen
+std::atomic<DWORD> g_knifeEscapedAt{ 0 };   // the last knife escape made (KnifeGrabEscapeRecent)
+DWORD g_knifeAskedAt = 0;                   // render thread: the press waiting for its escape (0 = none)
+uintptr_t g_knifeHolder = 0;                // render thread: its grabber (0: not known)
+int g_knifeKind = -1;                       // a trainer hold's kind, -1 the game's struggle
+uintptr_t g_knifeHoldSeen = 0;              // the hold seen, since (a trainer hold's escape waits until it is settled)
+DWORD g_knifeHoldSince = 0;
+bool g_knifePrevFire = true;                // the attack key at the last tick (held as the grab began: a new press needed)
 // "Prise de dos : se libérer en appuyant" (user, 2026-10-30: from behind "Chris se libère automatiquement, taper la
 // touche ne fait qu'accélérer"): the struggle updates (mash RVA 0x366320, wiggle 0x3664A0) take a byte flag, their 2nd
 // stack argument, that adds one step to the gauge every [sActionButton +0xDFC] seconds (their unit's timer +0x20): the
@@ -323,10 +374,12 @@ int Struggle(StruggleFn original, void* unit, void* edx, void* a, int b, void* p
         b &= ~0xFF;  // the back hold: no filling with time
     const uintptr_t u = reinterpret_cast<uintptr_t>(unit);
     float max = 0, before = 0;
-    if (mine && mem::Read(u + 0x30, max) && max > 0 && (g_autoEscape.load(std::memory_order_relaxed) || GrabRescueActive()))
+    if (mine && mem::Read(u + 0x30, max) && max > 0 &&
+        (g_autoEscape.load(std::memory_order_relaxed) || GrabRescueActive() || g_knifeWin.load(std::memory_order_relaxed)))
         mem::Write(u + 0x2C, max);
     mem::Read(u + 0x2C, before);
     const int won = original(unit, edx, a, b, player);
+    if (mine && won && g_knifeWin.exchange(false)) g_knifeWon = true;  // "Désaisie au couteau": its press won the struggle
     if (mine && !won && max > 0 && g_easyStruggle.load(std::memory_order_relaxed)) {
         float after = 0;
         if (mem::Read(u + 0x2C, after) && after > before) {
@@ -564,7 +617,249 @@ void TickGrabGrace() {
     if (g_gameWindow.load()) RestoreEnemySpeed();  // its first damage came
     else if (owner) SpeedUpGrabber(owner);
 }
+
+// "Désaisie au couteau": a knife to escape with - in hand (not the sheath's broken one), or in the sheath's highlighted place.
+bool KnifeForGrabEscape(uintptr_t p) {
+    if (IsKnifeItem(PlayerHeldItem(p))) return !KnifeUnusable(0);
+    return KnifeSlotHoldsKnife(0) && !SheathKnifeBroken(0);
+}
+
+// A licker holding player 1 by its tongue from behind (user, 2026-11-15: "the licker's tongue grab from behind must have no knife escape:
+// remove the knife prompt and any way out but the native one"): its TongueCatch with its body behind him.
+bool LickerTongueFromBehind(uintptr_t holder, uintptr_t p1) {
+    uintptr_t vtable = 0;
+    uint32_t action = 0;
+    float e[3]{}, p[3]{}, q[4]{};
+    if (!holder || !p1 || !mem::Read(holder, vtable) || vtable != reinterpret_cast<uintptr_t>(mem::Rva(kLickerVtableRva)) ||
+        !mem::Read(holder + 0x10E0, action) || !std::strstr(ActionNameOf(holder, action), "TongueCatch") ||
+        !mem::SafeRead(reinterpret_cast<void*>(holder + 0x30), e, sizeof(e)) || !mem::SafeRead(reinterpret_cast<void*>(p1 + 0x30), p, sizeof(p)) ||
+        !mem::SafeRead(reinterpret_cast<void*>(p1 + 0x40), q, sizeof(q)))
+        return false;
+    const float yaw = 2.0f * std::atan2(q[1], q[3]);
+    return std::sin(yaw) * (e[0] - p[0]) + std::cos(yaw) * (e[2] - p[2]) < 0.0f;
+}
+
+// The attack key as player 1 really holds it (keyboard / mouse, his pad; the RE6 parry's reading).
+bool AttackKeyHeld() {
+    bool fire = RawButtonHeld(kFireButton, -1) || RawButtonHeld(kFireButton, Player1Pad());
+    if (uint32_t mask = 0; PadHeldMask(mask)) fire = fire || (mask & 0x8000) != 0;
+    return fire;
+}
+
+// The enemy owning player 1's struggle prompt (the owner or 0x20 before it, as SpeedUpGrabber), 0 if none known.
+uintptr_t GrabberOf(uintptr_t owner) {
+    if (owner <= 1) return 0;
+    for (uintptr_t enemy : actors::Enemies())
+        if (enemy == owner || enemy == owner + 0x20) return enemy;
+    return 0;
+}
+
+void KnifeEscapeMade(const char* how) {
+    const DWORD now = GetTickCount();
+    g_knifeEscapedAt = now ? now : 1;
+    g_knifeAskedAt = 0;
+    RestoreEnemySpeed();  // "Délai avant les dégâts"'s speed-up given back: the escape may hold the grabber still (Mendez's)
+    KnifeWearUnits(0, g_knifeEscapeWear.load(std::memory_order_relaxed), "knife grab escape");
+    RequestKnifeGrabEscape(g_knifeHolder);
+    LOG("knife grab escape: %s, Leon's knife escape asked (its grabber %08X)", how, static_cast<unsigned>(g_knifeHolder));
+}
+
+void TickKnifeEscape() {
+    const uintptr_t p1 = game::IsSupported() && actors::InGame() ? actors::Player(0) : 0;
+    const DWORD now = GetTickCount();
+    const bool fire = p1 && GameInFront() && AttackKeyHeld();
+    const bool press = fire && !g_knifePrevFire;
+    g_knifePrevFire = fire;
+    if (g_knifeWon.exchange(false)) KnifeEscapeMade("the game's struggle won");
+    if (g_knifeAskedAt) {  // a press waiting for its escape
+        g_knifePrompt = false;
+        if (now - g_knifeAskedAt > 1000) {
+            g_knifeWin = false;
+            g_knifeAskedAt = 0;
+            LOG("knife grab escape: no escape came within 1 s (given up)");
+            return;
+        }
+        if (g_knifeKind < 0 || now - g_knifeHoldSince < kMinHoldMsOf[g_knifeKind]) return;
+        uint32_t escape = 0;
+        if (HolderOfPlayer1(g_knifeKind, &escape) != g_knifeHolder) {
+            g_knifeAskedAt = 0;
+            LOG("knife grab escape: the %s let go by itself", kHolderNames[g_knifeKind]);
+            return;
+        }
+        if (!RequestEnemyAction(g_knifeHolder, escape)) return;  // asked again at the next tick
+        if (g_struggle[g_knifeKind].licker == g_knifeHolder) g_struggle[g_knifeKind].freed = true;  // its own prompt gone
+        KnifeEscapeMade(kHolderNames[g_knifeKind]);
+        return;
+    }
+    uintptr_t holder = 0;
+    int kind = -1;
+    bool held = false;
+    // On foot only, and only an enemy's hold (user, 2026-11-20: "the knife escape took the truck's turning QTEs for grabs: pressing attack
+    // threw Chris off the truck, then put him back stuck in a grenade pose with rounds in hand, no way back to the turret" - logged: "a
+    // struggle's 00000000", a struggle prompt with no grabber, in the truck's vehicle context).
+    if (p1 && actors::OnFoot(p1) && g_knifeEscapeOn.load(std::memory_order_relaxed) && !(Player1Dying() && !DyingStruggleAllowed()) &&
+        now - g_knifeEscapedAt.load() > 1500 && KnifeForGrabEscape(p1)) {
+        for (int k = 0; k < kHolderKinds && !held; ++k)
+            if (const uintptr_t h = HolderOfPlayer1(k)) {
+                if (g_struggle[k].licker == h && g_struggle[k].freed) continue;  // its own escape made
+                holder = h;
+                kind = k;
+                held = true;
+            }
+        // Not from a Majini's back hold (user, 2026-11-12: "I can use the knife escape in the back grabs, which should be impossible: only
+        // from the front for the Majini").
+        if (!held && !BackHolder(p1))
+            if (const uintptr_t owner = StrugglePromptOwner()) {
+                holder = GrabberOf(owner);
+                held = holder && !LickerTongueFromBehind(holder, p1);  // only the game's struggle from behind; no grabber: no hold
+                if (!held) holder = 0;
+            }
+    }
+    if (holder != g_knifeHoldSeen) {
+        g_knifeHoldSeen = holder;
+        g_knifeHoldSince = now;
+    }
+    g_knifePrompt = held;
+    if (!held || !press) return;
+    g_knifeHolder = holder;
+    g_knifeKind = kind;
+    g_knifeAskedAt = now ? now : 1;
+    g_knifePrompt = false;
+    if (kind < 0) g_knifeWin = true;  // the game's struggle won at its next update (Struggle)
+    uint32_t its = 0;
+    if (holder) mem::Read(holder + 0x10E0, its);
+    LOG("knife grab escape: attack pressed in the hold of %s %08X (its action %X %s)", kind >= 0 ? kHolderNames[kind] : "a struggle's",
+        static_cast<unsigned>(holder), its, holder ? ActionNameOf(holder, its) : "");
+}
+
+// Its prompt, above the struggle's (user, 2026-11-12: at 64 % of the height it covered the game's struggle prompt, "slightly above it"; at
+// 50 % "too high now, between the two").
+void DrawKnifeEscape() {
+    if (!g_knifePrompt.load(std::memory_order_relaxed)) return;
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    const ImVec2 screen = ImGui::GetIO().DisplaySize;
+    const std::string text = i18n::Tr("Attaque : se libérer au couteau");
+    const ImVec2 size = ImGui::CalcTextSize(text.c_str());
+    const float width = size.x + 40;
+    const ImVec2 box(screen.x * 0.5f - width * 0.5f, screen.y * 0.57f);
+    dl->AddRectFilled(box, ImVec2(box.x + width, box.y + size.y + 20), IM_COL32(15, 10, 10, 210), 6);
+    dl->AddRect(box, ImVec2(box.x + width, box.y + size.y + 20), IM_COL32(230, 200, 120, 255), 6, 0, 2.0f);
+    dl->AddText(ImVec2(box.x + 20, box.y + 10), IM_COL32(255, 235, 190, 255), text.c_str());
+}
 }  // namespace
+
+// ndesu_foot.cpp's grab (user, 2026-11-22: "two prompts, a classic struggle and a knife one"): its struggle gauge (< 0: none) and its knife
+// prompt, drawn as the grabs' own (DrawStruggle / DrawKnifeEscape), set from the game thread.
+std::atomic<float> g_ndesuGauge{ -1.0f };
+std::atomic<bool> g_ndesuKnife{ false };
+
+void DrawNdesuGrab() {
+    const float gauge = g_ndesuGauge.load(std::memory_order_relaxed);
+    if (gauge < 0.0f || GameTimeFactor() <= 0.0f) return;  // none in the pause (its time stopped there too)
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    const ImVec2 screen = ImGui::GetIO().DisplaySize;
+    {
+        const std::string text = i18n::Tr("Débats-toi !   ") + KeyName(kScanLeft) + "  /  " + KeyName(kScanRight) + i18n::Tr("   (gauche / droite)");
+        const ImVec2 size = ImGui::CalcTextSize(text.c_str());
+        const float width = size.x > 260 ? size.x + 40 : 300;
+        const ImVec2 box(screen.x * 0.5f - width * 0.5f, screen.y * 0.72f);
+        dl->AddRectFilled(box, ImVec2(box.x + width, box.y + size.y + 46), IM_COL32(15, 10, 10, 210), 6);
+        dl->AddText(ImVec2(box.x + (width - size.x) * 0.5f, box.y + 10), IM_COL32(255, 230, 200, 255), text.c_str());
+        const ImVec2 bar(box.x + 20, box.y + size.y + 20);
+        const float barWidth = width - 40;
+        dl->AddRectFilled(bar, ImVec2(bar.x + barWidth, bar.y + 14), IM_COL32(60, 40, 35, 255), 3);
+        dl->AddRectFilled(bar, ImVec2(bar.x + barWidth * std::min(1.0f, gauge), bar.y + 14), IM_COL32(220, 70, 50, 255), 3);
+    }
+    if (g_ndesuKnife.load(std::memory_order_relaxed)) {
+        const std::string text = i18n::Tr("Attaque : se libérer au couteau");
+        const ImVec2 size = ImGui::CalcTextSize(text.c_str());
+        const float width = size.x + 40;
+        const ImVec2 box(screen.x * 0.5f - width * 0.5f, screen.y * 0.57f);
+        dl->AddRectFilled(box, ImVec2(box.x + width, box.y + size.y + 20), IM_COL32(15, 10, 10, 210), 6);
+        dl->AddRect(box, ImVec2(box.x + width, box.y + size.y + 20), IM_COL32(230, 200, 120, 255), 6, 0, 2.0f);
+        dl->AddText(ImVec2(box.x + 20, box.y + 10), IM_COL32(255, 235, 190, 255), text.c_str());
+    }
+}
+
+// ndesu_foot.cpp's grab: its prompts (gauge < 0: hidden), the struggle's presses this frame (the game's left / right buttons, the pad's left
+// stick changing side, as TickEscape counts them), the attack key's press, a knife usable for its escape.
+void SetNdesuGrabPrompts(float gauge, bool knife) {
+    g_ndesuGauge.store(gauge, std::memory_order_relaxed);
+    g_ndesuKnife.store(knife, std::memory_order_relaxed);
+}
+int GrabStrugglePresses() {
+    static int stickSide = 0;
+    const uintptr_t p1 = actors::Player(0);
+    if (!p1 || !GameInFront()) return 0;
+    uint8_t pad = 0;
+    mem::Read(p1 + 0x2D9C, pad);
+    int presses = 0;
+    for (int button = 2; button <= 3; ++button)
+        if (PadTriggered(button, pad)) ++presses;
+    float x = 0.0f, y = 0.0f;
+    hooks::PadLeftStick(x, y);
+    const int side = x < -0.5f ? -1 : x > 0.5f ? 1 : 0;
+    if (side && side != stickSide) ++presses;
+    if (side) stickSide = side;
+    return presses;
+}
+bool GrabAttackPressed() {
+    static bool previous = false;
+    const bool fire = GameInFront() && AttackKeyHeld();
+    const bool press = fire && !previous;
+    previous = fire;
+    return press;
+}
+// As the other grabs' knife escape (user, 2026-11-22: the sheath's other places do not count - only the knife in hand or the highlighted
+// place's).
+bool GrabKnifeUsable() {
+    const uintptr_t p1 = actors::Player(0);
+    return p1 && KnifeForGrabEscape(p1);
+}
+// The grab's time: none in the pause menu, the game in the background or the inventory's stopped time (GameTimeFactor).
+float GrabTimeFactor() { return GameTimeFactor(); }
+// Research (user, 2026-11-22: "I cannot escape with the knife although I have one in the sheath"): what KnifeForGrabEscape saw.
+void LogGrabKnife(const char* why) {
+    const uintptr_t p1 = actors::Player(0);
+    if (!p1) return;
+    std::string places;
+    for (int i = 0; i < SheathPlaceCount(); ++i) {
+        char item[16];
+        std::snprintf(item, sizeof(item), " %04X", SheathPlaceItem(0, i));
+        places += item;
+    }
+    LOG("ndesu grab: knife %s: in hand %04X (knife %d), knife slot %04X (a knife %d, broken %d), highlighted place %d of%s -> usable %d", why,
+        PlayerHeldItem(p1), IsKnifeItem(PlayerHeldItem(p1)) ? 1 : 0, KnifeSlotItem(0), KnifeSlotHoldsKnife(0) ? 1 : 0,
+        SheathKnifeBroken(0) ? 1 : 0, SheathActivePlace(0), places.c_str(), KnifeForGrabEscape(p1) ? 1 : 0);
+}
+
+// "Désaisie au couteau" (its option in wesker_moves.cpp, beside "Désaisie façon RE4 (Leon)").
+bool SetKnifeGrabEscape(bool on) {
+    if (on && !EnsureStruggleHooks()) return false;
+    static bool drawn = false;
+    if (on && !drawn) {
+        OnHud(HudKind::Prompt, DrawKnifeEscape);
+        drawn = true;
+    }
+    g_knifeEscapeOn = on;
+    if (!on) {
+        g_knifePrompt = false;
+        g_knifeWin = false;
+        g_knifeAskedAt = 0;
+    }
+    return true;
+}
+void TickKnifeGrabEscape(float wear) {
+    g_knifeEscapeWear.store(wear, std::memory_order_relaxed);
+    TickKnifeEscape();
+}
+// The other escapes stand aside just after one (wesker_moves.cpp's RE4 front escape, combo.cpp's head flash, melee_tuning.cpp's back throw).
+bool KnifeGrabEscapeRecent() {
+    const DWORD at = g_knifeEscapedAt.load(std::memory_order_relaxed);
+    return g_knifeAskedAt || (at && GetTickCount() - at < 2000);
+}
+
+const char* EnemyActionName(uintptr_t unit, uint32_t action) { return ActionNameOf(unit, action); }  // enemies.cpp
 
 bool EnsureGrabStruggleHooks() { return EnsureStruggleHooks(); }
 
@@ -598,8 +893,46 @@ std::atomic<bool> g_madButcher{ false }, g_madChainsaw{ false };
 // player 1 becomes the madness too (the Executioner's -> its chained swings); "Saisies mortelles en étant mourant" uses
 // the same reaches near a dying player 1.
 std::atomic<float> g_madChainsawReach{ 600.0f }, g_madButcherReach{ 600.0f };  // cm
+// Their chance (user, 2026-11-14: "a slider for mad chainsaw and mad butcher setting their chance of behaving mad, 100 % = the present
+// behaviour"): each attack asked becomes the madness with this chance; an approach within reach rolls at most once every kMadRollMs per
+// enemy (the AI asks its walk again and again: rolled each time, any chance would soon come to 100 %).
+std::atomic<float> g_madButcherChance{ 100.0f }, g_madChainsawChance{ 100.0f };  // %
+constexpr DWORD kMadRollMs = 3000;
+struct MadRoll {
+    uintptr_t enemy = 0;
+    DWORD tick = 0;
+};
+MadRoll g_madRolls[16];  // game thread
+std::atomic<uint32_t> g_madSeed{ 0x85EBCA6Bu };
 
-bool MadnessRequest(uintptr_t enemy, int* action, bool executioner, bool approach = false) {
+bool MadRollDue(uintptr_t enemy) {
+    const DWORD now = GetTickCount();
+    MadRoll* slot = nullptr;
+    for (MadRoll& r : g_madRolls) {
+        if (r.enemy == enemy) {
+            if (now - r.tick < kMadRollMs) return false;
+            slot = &r;
+            break;
+        }
+        if (!slot && (!r.enemy || now - r.tick > 60000)) slot = &r;
+    }
+    if (!slot) slot = &g_madRolls[now % std::size(g_madRolls)];
+    slot->enemy = enemy;
+    slot->tick = now ? now : 1;
+    return true;
+}
+
+bool RollMadness(float chance) {
+    uint32_t x = g_madSeed.load(std::memory_order_relaxed) ^ GetTickCount();
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    g_madSeed.store(x, std::memory_order_relaxed);
+    return static_cast<float>(x % 10000) < chance * 100.0f;
+}
+
+// chance: the madness options' (%), 100 = always ("Saisies mortelles en étant mourant" too).
+bool MadnessRequest(uintptr_t enemy, int* action, bool executioner, bool approach = false, float chance = 100.0f) {
     const char* asked = ActionNameOf(enemy, static_cast<uint32_t>(*action));
     const char* mad = nullptr;
     if (!executioner && approach && (std::strcmp(asked, "cEm22ActWalk") == 0 || std::strcmp(asked, "cEm22ActRun") == 0)) {
@@ -620,6 +953,14 @@ bool MadnessRequest(uintptr_t enemy, int* action, bool executioner, bool approac
     }
     const int index = ActionIndexOf(enemy, mad);
     if (index < 0) return false;
+    if (chance < 100.0f) {
+        const bool walking = std::strstr(asked, "ActWalk") || std::strstr(asked, "ActRun");
+        if (walking && !MadRollDue(enemy)) return false;
+        if (!RollMadness(chance)) {
+            LOG("madness: %08X's %X (%s) left as it is (chance %.0f %%)", static_cast<unsigned>(enemy), *action, asked, chance);
+            return false;
+        }
+    }
     LOG("madness: %08X's %X (%s) -> %X (%s)", static_cast<unsigned>(enemy), *action, asked, index, mad);
     *action = index;
     return true;
@@ -636,15 +977,16 @@ void FatalExecution(uintptr_t enemy, int* action, int* other) {
     if (!p1 || !mem::Read(enemy, vtable)) return;
     const bool executioner = vtable == base + 0xB748A8 || vtable == base + kHangerVtableRva;
     const bool chainsaw = vtable == base + 0xB75B20;
-    if ((executioner && butcherMad) || (chainsaw && chainsawMad)) {  // the madness options: always
+    if ((executioner && butcherMad) || (chainsaw && chainsawMad)) {  // the madness options, with their chance
         bool inReach = false;
         if (mem::SafeRead(reinterpret_cast<void*>(enemy + 0x30), e, sizeof(e)) &&
             mem::SafeRead(reinterpret_cast<void*>(p1 + 0x30), p, sizeof(p))) {
             const float reach = (executioner ? g_madButcherReach : g_madChainsawReach).load(std::memory_order_relaxed);
             inReach = (e[0] - p[0]) * (e[0] - p[0]) + (e[2] - p[2]) * (e[2] - p[2]) < reach * reach;
         }
-        MadnessRequest(enemy, action, executioner, inReach);
-        return;
+        const float chance = (executioner ? g_madButcherChance : g_madChainsawChance).load(std::memory_order_relaxed);
+        // Not mad this time: a dying player 1 still meets "Saisies mortelles en étant mourant" below.
+        if (MadnessRequest(enemy, action, executioner, inReach, chance) || chance >= 100.0f) return;
     }
     if (!fatal || !Player1Dying()) return;
     if ((!executioner && !chainsaw) || !mem::SafeRead(reinterpret_cast<void*>(enemy + 0x30), e, sizeof(e)) ||
@@ -660,6 +1002,636 @@ void FatalExecution(uintptr_t enemy, int* action, int* other) {
     }
     const float reach = (executioner ? g_madButcherReach : g_madChainsawReach).load(std::memory_order_relaxed);
     MadnessRequest(enemy, action, executioner, distance2 < reach * reach);
+}
+
+// "Ruées des Majini plus fréquentes" (user, 2026-11-12: "an option that raises the rush attacks' percentage"; the RE6 parry sweeps the
+// rushes): a Majini's attack asked by the game (its AI: the caller in the game's code, not the trainer's own requests) becomes its rush
+// with the slider's chance - AtkOneHand 0x30 -> AtkDashOneHand 0x31, AtkBothHand 0x36 -> AtkDashBothHand 0x37, AtkStunRod 0x32 ->
+// AtkDashStunRod 0x33, Catch 0x97 -> DashCatch 0x98 (uEm10's table, read live 2026-11-12, by their class names) - and its walk or run
+// (Walk 0x02, Run 0x06) towards its target (a player) from where the rush can hit (kDashFrom.., kDashCatchFrom..) becomes the rush of what it holds (a melee weapon: AtkDashOneHand;
+// nothing: DashCatch), one roll per Majini every kRushRollMs.
+std::atomic<bool> g_moreRushes{ false };
+std::atomic<float> g_rushChance{ 50.0f };  // %
+// Where each kind of rush may start (cm from its target; measured 2026-11-12, user: "sometimes they start it too close and run through me
+// while they finish it"): a weapon's dash runs about 5.5 m in 2.1 s before its swing can hit (started at 1.2 / 2.6 / 3.1 m it went
+// through the player; from 4 to 8 m its swing came 1.8-2.3 m from him); the dash grab DashCatch opens its grab after 0.6 s and
+// 20-70 cm (it caught from 1.7 m, missed from 2.5 and 3.2 m).
+constexpr float kDashFrom = 400.0f, kDashTo = 750.0f;
+constexpr float kDashCatchFrom = 130.0f, kDashCatchTo = 230.0f;
+constexpr DWORD kRushRollMs = 3000;
+constexpr float kRushFacing = 1.0472f;  // 60 degrees: an approach becomes a rush only when it already faces its target
+struct RushRoll {
+    uintptr_t enemy = 0;
+    DWORD tick = 0;
+};
+RushRoll g_rushRolls[32];  // game thread
+
+// Where each Majini's rush began (any rush asked, the game's or the trainer's): parry.cpp's sweep is for a Majini that really rushed (user,
+// 2026-11-12: "the sweep takes every grab for a rush: a grab without a rush must get the normal counter").
+struct RushStart {
+    uintptr_t enemy = 0;
+    float x = 0.0f, z = 0.0f;
+    DWORD tick = 0;
+};
+RushStart g_rushStarts[32];
+
+void NoteRushStart(uintptr_t enemy) {
+    float e[3]{};
+    if (!mem::SafeRead(reinterpret_cast<void*>(enemy + 0x30), e, sizeof(e))) return;
+    RushStart* slot = nullptr;
+    for (RushStart& r : g_rushStarts)
+        if (r.enemy == enemy) {
+            slot = &r;
+            break;
+        }
+    if (!slot) {
+        slot = &g_rushStarts[0];
+        for (RushStart& r : g_rushStarts)
+            if (r.tick < slot->tick) slot = &r;
+    }
+    slot->enemy = enemy;
+    slot->x = e[0];
+    slot->z = e[2];
+    slot->tick = GetTickCount() | 1;
+}
+std::atomic<uint32_t> g_rushSeed{ 0x9E3779B9u };
+
+bool RollRush() {
+    uint32_t x = g_rushSeed.load(std::memory_order_relaxed) ^ GetTickCount();
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    g_rushSeed.store(x, std::memory_order_relaxed);
+    return static_cast<float>(x % 10000) < g_rushChance.load(std::memory_order_relaxed) * 100.0f;
+}
+
+// Its approach rolled at most once every kRushRollMs.
+bool RushRollDue(uintptr_t enemy) {
+    const DWORD now = GetTickCount();
+    RushRoll* slot = nullptr;
+    for (RushRoll& r : g_rushRolls) {
+        if (r.enemy == enemy) {
+            if (now - r.tick < kRushRollMs) return false;
+            slot = &r;
+            break;
+        }
+        if (!slot && (!r.enemy || now - r.tick > 60000)) slot = &r;
+    }
+    if (!slot) slot = &g_rushRolls[now % std::size(g_rushRolls)];
+    slot->enemy = enemy;
+    slot->tick = now ? now : 1;
+    return true;
+}
+
+// wesker_moves.cpp: how far a Majini went since its rush began (true when its start is not known: as before).
+bool RushTravelled(uintptr_t enemy, float cm) {
+    for (const RushStart& r : g_rushStarts)
+        if (r.enemy == enemy && GetTickCount() - r.tick < 8000) {
+            float e[3]{};
+            if (!mem::SafeRead(reinterpret_cast<void*>(enemy + 0x30), e, sizeof(e))) return true;
+            return std::hypot(e[0] - r.x, e[2] - r.z) >= cm;
+        }
+    return true;
+}
+
+bool IsRushName(const char* name) { return std::strstr(name, "Dash") != nullptr || std::strcmp(name, "cEm10ActAtkShieldTackle") == 0; }
+
+void MajiniRushRequestCore(uintptr_t enemy, int* action, uintptr_t caller);
+
+// "Attente des ennemis avant d'attaquer" at 0 % (user, 2026-11-12: "at 0 % they still do not attack: sometimes they side-step or back off
+// instead of attacking me, unlike the original RE4: force their attack when I am in reach rather than shortening the wait"): each enemy's
+// own melee attack, learned from its AI's requests (the last one, the farthest it asked one from), or for a Majini what it holds (a melee
+// weapon: AtkOneHand, nothing: Catch); asked when it waits, walks, side-steps or backs off with its target (a player) in that reach.
+struct LearnedAttack {
+    uintptr_t key = 0;  // the unit, or its class's vtable
+    int action = -1;
+    float reach = 0.0f;
+    DWORD tick = 0;
+};
+LearnedAttack g_unitAttacks[64], g_classAttacks[16];
+// A Majini's plaga attacks (user, 2026-11-15: "even the parasite waits a lot, it neither eats nor hits me"): the last one its own AI asked,
+// per unit only (forcing a plaga attack the unit had never asked crashed the game twice: AtkPlagaSmash on Majini that could not play it),
+// the eating one by its start (EatStart / EatBackStart: its Eat follows by itself).
+LearnedAttack g_unitPlagaAttacks[32];
+uintptr_t g_plagaUnits[32] = {};  // units that asked a plaga action (it came out): never forced (game thread writes, render reads)
+
+bool PlagaUnit(uintptr_t unit) {
+    for (uintptr_t u : g_plagaUnits)
+        if (u == unit) return true;
+    return false;
+}
+
+// The plaga B (cEm10ActDmgAppearPlagaB: the jaw that headbutts AtkPlagaHead and bites AtkPlagaEatStart / EatBackStart; user, 2026-11-16:
+// "the eating parasite can no longer eat me, it only headbutts from afar: make it alternate the headbutt and the bite" - its AI's first
+// attack, the headbutt, was forced again at once each time, its AI never chose the bite): both its attacks in turn (TickForcedAttacks).
+uintptr_t g_plagaBUnits[32] = {};  // game thread writes, render reads
+
+bool PlagaBUnit(uintptr_t unit) {
+    for (uintptr_t u : g_plagaBUnits)
+        if (u == unit) return true;
+    return false;
+}
+constexpr float kPlagaHeadReach = 250.0f;  // its AI's headbutts: up to 2.5 m (logged)
+constexpr float kPlagaBiteReach = 200.0f;  // its AI's bites: 1.5-2.1 m (logged)
+
+bool MeleeAttackName(const char* n) {
+    if (!std::strstr(n, "Atk") && !std::strstr(n, "Catch")) return false;
+    // Not the plaga's (user, 2026-11-12, two game crashes in re5dx9+0x818C23, each right after a forced AtkPlagaSmash 0x63 on a Majini
+    // waiting or walking: its plaga's attacks asked out of the plaga's own state).
+    static const char* const kNot[] = { "Gun", "Bow", "Throw", "Bomb", "Fire", "Dash", "Tackle", "Hanging", "Escape", "Wait", "Reload", "Ride", "Peep",
+                                        "Plaga" };
+    for (const char* w : kNot)
+        if (std::strstr(n, w)) return false;
+    return true;
+}
+
+void LearnAttack(LearnedAttack* table, size_t n, uintptr_t key, int action, float reach) {
+    LearnedAttack* slot = nullptr;
+    for (size_t k = 0; k < n; ++k)
+        if (table[k].key == key) {
+            slot = &table[k];
+            break;
+        }
+    if (!slot) {
+        slot = &table[0];
+        for (size_t k = 0; k < n; ++k)
+            if (table[k].tick < slot->tick) slot = &table[k];
+        *slot = {};
+        slot->key = key;
+    }
+    slot->action = action;
+    slot->reach = std::max(slot->reach, std::min(reach, 300.0f));
+    slot->tick = GetTickCount() | 1;
+}
+
+const LearnedAttack* FindAttack(const LearnedAttack* table, size_t n, uintptr_t key) {
+    for (size_t k = 0; k < n; ++k)
+        if (table[k].key == key && table[k].action >= 0) return &table[k];
+    return nullptr;
+}
+
+bool TargetPlace(uintptr_t enemy, uintptr_t& target, float (&e)[3], float (&t)[3]) {
+    return mem::Read(enemy + 0x1BA4, target) && target && actors::PlayerIndex(target) >= 0 &&
+           mem::SafeRead(reinterpret_cast<void*>(enemy + 0x30), e, sizeof(e)) &&
+           mem::SafeRead(reinterpret_cast<void*>(target + 0x30), t, sizeof(t));
+}
+
+void NoteEnemyAttack(uintptr_t enemy, int action, uintptr_t caller) {
+    const uintptr_t base = reinterpret_cast<uintptr_t>(mem::Base());
+    if (caller < base || caller >= base + 0x1000000) return;  // its AI's, not the trainer's
+    const char* name = ActionNameOf(enemy, static_cast<uint32_t>(action));
+    if (std::strstr(name, "Plaga")) {  // its plaga out (DmgAppearPlaga, AtkPlaga...): only its own plaga attacks forced from now on
+        if (!PlagaUnit(enemy)) {
+            static int next = 0;
+            LOG("forced attack: %s %08X has its plaga out (its %X %s)", UnitClassName(enemy) ? UnitClassName(enemy) : "?",
+                static_cast<unsigned>(enemy), action, name);
+            g_plagaUnits[next] = enemy;
+            next = (next + 1) % static_cast<int>(std::size(g_plagaUnits));
+        }
+        // Its appearance, or a bite of its own (only the jaw bites: a plaga out before a reload of the trainer was never seen appearing).
+        if ((std::strcmp(name, "cEm10ActDmgAppearPlagaB") == 0 || std::strncmp(name, "cEm10ActAtkPlagaEat", 19) == 0) && !PlagaBUnit(enemy)) {
+            static int nextB = 0;
+            g_plagaBUnits[nextB] = enemy;
+            nextB = (nextB + 1) % static_cast<int>(std::size(g_plagaBUnits));
+        }
+        uintptr_t target = 0;
+        float e[3]{}, t[3]{};
+        if (std::strncmp(name, "cEm10ActAtkPlaga", 16) == 0 && std::strcmp(name, "cEm10ActAtkPlagaEat") != 0 &&
+            TargetPlace(enemy, target, e, t)) {
+            const float d = std::hypot(t[0] - e[0], t[2] - e[2]);
+            if (d <= 400.0f) LearnAttack(g_unitPlagaAttacks, std::size(g_unitPlagaAttacks), enemy, action, d);
+        }
+        return;
+    }
+    uintptr_t target = 0, vtable = 0;
+    float e[3]{}, t[3]{};
+    // Research (2026-11-16, the forced leaps stuck from 5.5-6 m): the distances a licker attacks from by itself.
+    if (std::strncmp(name, "cEm32ActAtk", 11) == 0 && TargetPlace(enemy, target, e, t))
+        LOG("forced attack research: licker %08X's own %s at %.0f cm, %.0f cm above", static_cast<unsigned>(enemy), name,
+            std::hypot(t[0] - e[0], t[2] - e[2]), e[1] - t[1]);
+    if (!MeleeAttackName(name) || !TargetPlace(enemy, target, e, t) || !mem::Read(enemy, vtable)) return;
+    const float d = std::hypot(t[0] - e[0], t[2] - e[2]);
+    if (d > 400.0f) return;
+    LearnAttack(g_unitAttacks, std::size(g_unitAttacks), enemy, action, d);
+    LearnAttack(g_classAttacks, std::size(g_classAttacks), vtable, action, d);
+}
+
+// Its free moments, whatever its AI is about to decide (user: "force the attack in reach, without waiting for it to decide to move"): waiting,
+// walking, running, turning on the spot, finding the player, side steps, backing off. Not its jumps, climbs, sitting or wall covers.
+bool PassiveName(const char* n) {
+    if (std::strstr(n, "Sit") || std::strstr(n, "Wall") || std::strstr(n, "Gun") || std::strstr(n, "Atk")) return false;
+    return std::strstr(n, "Wait") || std::strstr(n, "SideStep") || std::strstr(n, "BackStep") || std::strstr(n, "Para_") ||
+           std::strstr(n, "Walk") || std::strstr(n, "Run") || std::strstr(n, "Turn") || std::strstr(n, "Rotate") ||
+           std::strstr(n, "Find") || (std::strlen(n) >= 7 && std::strcmp(n + std::strlen(n) - 7, "ActBack") == 0);
+}
+
+// The unit's RequestAction (vtable +0xDC), as wesker_moves.cpp's RequestEnemy.
+bool CallEnemyRequest(uintptr_t fn, uintptr_t e, int action, uintptr_t other) {
+    using RequestFn = bool(__fastcall*)(void* self, void* edx, int action, int a, uintptr_t b, int c, int d);
+    __try {
+        return reinterpret_cast<RequestFn>(fn)(reinterpret_cast<void*>(e), nullptr, action, 1, other, -1, 0);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// enemies.cpp, every frame at 0 %.
+void TickForcedAttacks() {
+    struct Asked {
+        uintptr_t enemy = 0;
+        DWORD tick = 0;
+        DWORD caught = 0;  // its last forced grab: none again for 3 s (not grabbed again the moment he is free)
+        int turn = 0;      // the Executioner's next attack in kExecutionerTurns, a licker's next far one (tongue / leap)
+        uint32_t askedAction = 0;  // research: the attack asked, checked taken (askedAt: when; 0 = nothing to check)
+        DWORD askedAt = 0, toldAt = 0;
+    };
+    // The Executioner and the axe man (user, 2026-11-14: "the option that stops the enemies waiting makes him attack like a mad
+    // Executioner, so he never grabs: make him alternate between these 3 attacks, the grab, the madness, the downward strike"; its learned
+    // attack was the madness, the madness options turning its attacks): their forced attack in turn, each within its reach (cm; the grab's
+    // shorter), the next one after each accepted.
+    struct Turn {
+        const char* name;
+        float reach;  // 0: the learned one
+    };
+    static constexpr Turn kExecutionerTurns[] = { { "cEm20ActAtkCatch", 180.0f }, { "cEm20ActAtkComboExtStart", 0.0f },
+                                                  { "cEm20ActAtkTate", 0.0f } };
+    // The lickers (user, 2026-11-15: "no waiting makes the lickers buggy: they have a jump attack they do without a target, as the Majini's
+    // rush before its fix; force the tongue, the leap that grabs from afar and the claw at close range, and ignore the jump completely"):
+    // the claw within kLickerClaw cm, beyond it the tongue and the leaping grab in turn (each only within its reach); never their other
+    // attacks. By class name: the tongue's attack is the action holding "Tongue" that is not its catch or release (the table logged once).
+    // The leap no farther than 4.5 m (user, 2026-11-16: "frozen in the air, then unfrozen" - logged: forced leaps from 5.5 and 6 m, on his
+    // level, stuck at their frame 0.3 for 4.3 and 5 s; the ones from 3.7-5 m played).
+    constexpr float kLickerClaw = 170.0f, kLickerTongueReach = 450.0f, kLickerLeapFrom = 250.0f, kLickerLeapReach = 450.0f;
+    constexpr float kLickerLevel = 80.0f;  // its tongue and leap: its target within this height (cm)
+    static Asked asked[64];
+    static std::vector<std::string> logged;
+    const DWORD now = GetTickCount();
+    for (uintptr_t e : actors::Enemies()) {
+        uint32_t current = 0;
+        uintptr_t target = 0, vtable = 0;
+        float ep[3]{}, tp[3]{};
+        if (!mem::Read(e + 0x10E0, current) || !mem::Read(e, vtable) || !TargetPlace(e, target, ep, tp)) continue;
+        // Never a dead one (user, 2026-11-16: an invisible licker clawed and grabbed him: killed at 0 health, its AI back; wesker_moves.cpp
+        // TickLeapZombies sends it to its death).
+        int16_t health = 0;
+        if (!mem::Read(e + 0x1364, health) || health <= 0) continue;
+        if (EscapeCooldown(e)) continue;  // just out of a knife escape: its own pace (user, 2026-11-16)
+        const char* name = ActionNameOf(e, current);
+        // Research (2026-11-16, the leap hung in the air): a licker's leap still under its frame 3 after a second, once per leap.
+        if (std::strcmp(name, "cEm32ActAtkMount") == 0) {
+            struct Leap {
+                uintptr_t unit;
+                DWORD since;
+                bool told;
+            };
+            static Leap leaps[16]{};
+            float frame = 0.0f;
+            mem::Read(e + 0x398, frame);
+            Leap* l = nullptr;
+            for (Leap& x : leaps)
+                if (x.unit == e) l = &x;
+            if (!l) {
+                l = &leaps[0];
+                for (Leap& x : leaps)
+                    if (x.since < l->since) l = &x;
+                *l = { e, now ? now : 1, false };
+            }
+            if (frame >= 3.0f) {
+                l->since = now ? now : 1;
+                l->told = false;
+            } else if (!l->told && now - l->since > 1000) {
+                l->told = true;
+                LOG("forced attack research: licker %08X's leap stuck at its frame %.1f for %u ms, %.0f cm from its target, %.0f cm above",
+                    static_cast<unsigned>(e), frame, static_cast<unsigned>(now - l->since), std::hypot(tp[0] - ep[0], tp[2] - ep[2]),
+                    ep[1] - tp[1]);
+            }
+        }
+        {  // research: each enemy kind's action table, once
+            static std::vector<uintptr_t> dumped;
+            uint32_t count = 0;
+            if (std::find(dumped.begin(), dumped.end(), vtable) == dumped.end() && dumped.size() < 32 && mem::Read(e + 0x10D0, count) &&
+                count && count < 0x200) {
+                dumped.push_back(vtable);
+                std::string all;
+                for (uint32_t k = 0; k < count; ++k) {
+                    char one[96];
+                    std::snprintf(one, sizeof(one), " %X %s", k, ActionNameOf(e, k));
+                    all += one;
+                }
+                LOG("forced attack research: %s's actions:%s", UnitClassName(e) ? UnitClassName(e) : "?", all.c_str());
+            }
+        }
+        // Research (user, 2026-11-15: "the military still wait a lot, even when I stand against them"): a forced attack the game did not
+        // take within 0.3 s (its action still another), once every 3 s per enemy.
+        for (Asked& a : asked) {
+            if (a.enemy != e || !a.askedAt || now - a.askedAt < 300) continue;
+            if (current != a.askedAction && now - a.toldAt > 3000) {
+                a.toldAt = now | 1;
+                LOG("forced attack research: %s %08X asked %X %s %u ms ago, now in %X %s at %.0f cm", UnitClassName(e) ? UnitClassName(e) : "?",
+                    static_cast<unsigned>(e), a.askedAction, ActionNameOf(e, a.askedAction), static_cast<unsigned>(now - a.askedAt), current,
+                    name[0] ? name : "(no name)", std::hypot(tp[0] - ep[0], tp[2] - ep[2]));
+            }
+            a.askedAt = 0;
+        }
+        // Research (user, 2026-11-15: "the military Majini with stun rods wait a lot before attacking, unlike the villagers at 0 %"): the
+        // actions near the player that are not forced, each name once.
+        if (!PassiveName(name) && !std::strstr(name, "Dmg") && !std::strstr(name, "Dead") &&
+            std::hypot(tp[0] - ep[0], tp[2] - ep[2]) < 400.0f) {
+            static std::vector<std::string> seen;
+            const std::string key = std::string(UnitClassName(e) ? UnitClassName(e) : "?") + " " + name + (name[0] ? "" : std::to_string(current));
+            if (seen.size() < 64 && std::find(seen.begin(), seen.end(), key) == seen.end()) {
+                seen.push_back(key);
+                uint32_t count = 0;
+                mem::Read(e + 0x10D0, count);
+                LOG("forced attack research: %s %08X in %X %s (of %u) at %.0f cm: not forced (not a free moment)",
+                    UnitClassName(e) ? UnitClassName(e) : "?", static_cast<unsigned>(e), current, name[0] ? name : "(no name)", count,
+                    std::hypot(tp[0] - ep[0], tp[2] - ep[2]));
+            }
+        }
+        // The nearest player rather than only its target (user, 2026-11-15: "they wait a lot, even when I stand against them": a Majini
+        // aiming at the partner never attacked Chris beside it), not a player "Ne pas attaquer" spares (+0x1BB4).
+        for (int i = 0; i < 2; ++i) {
+            const uintptr_t pl = actors::Player(i);
+            float pp[3]{}, spared = 0.0f;
+            if (!pl || pl == target || !mem::SafeRead(reinterpret_cast<void*>(pl + 0x30), pp, sizeof(pp)) ||
+                (mem::Read(pl + 0x1BB4, spared) && spared > 0.0f) || std::fabs(ep[1] - pp[1]) > 150.0f ||
+                std::hypot(pp[0] - ep[0], pp[2] - ep[2]) >= std::hypot(tp[0] - ep[0], tp[2] - ep[2]))
+                continue;
+            target = pl;
+            std::memcpy(tp, pp, sizeof(tp));
+        }
+        if (!PassiveName(name) || std::fabs(ep[1] - tp[1]) > 150.0f) continue;
+        const float d = std::hypot(tp[0] - ep[0], tp[2] - ep[2]);
+        int attack = -1;
+        float reach = 0.0f;
+        const bool majini = std::strncmp(name, "cEm10Act", 8) == 0;
+        // Its soft parasite out (+0x1F9C, the uEm0d sub-unit): the parasite attacks, the body is left alone (user, 2026-11-12: "it makes
+        // the Majini grab instead of the parasite attacking: I am stuck in a loop").
+        uintptr_t parasite = 0;
+        const bool plagaOut = PlagaUnit(e) || (majini && mem::Read(e + 0x1F9C, parasite) && parasite);
+        const bool plagaB = plagaOut && PlagaBUnit(e);
+        // Its plaga's attacks only from the plaga's own stances (its Para_R / Para_L waits, a plaga action), as its AI asks them (2026-11-19:
+        // the game crashed in re5dx9+0x818C23 0.3 s after an AtkPlagaSmash forced from cEm10ActWalk on a Majini whose plaga had come out
+        // before a knock-down - forced from its Para_R the same attack had played).
+        if (plagaOut && !std::strstr(name, "Para") && !std::strstr(name, "Plaga")) continue;
+        if (plagaB) {  // the headbutt and the bite in turn (below)
+            attack = 0;
+            reach = kPlagaHeadReach;
+        } else if (plagaOut) {  // its plaga out: only a plaga attack its own AI asked (g_unitPlagaAttacks), else left alone
+            const LearnedAttack* a = FindAttack(g_unitPlagaAttacks, std::size(g_unitPlagaAttacks), e);
+            if (!a || d > std::max(a->reach, 150.0f) + 10.0f) continue;
+            attack = a->action;
+            reach = std::max(a->reach, 150.0f);
+        }
+        const bool executioner = ExecutionerLike(e);
+        const bool licker = vtable == reinterpret_cast<uintptr_t>(mem::Rva(kLickerVtableRva));
+        if (plagaOut) {
+            // chosen above
+        } else if (licker) {
+            attack = 0;  // chosen below by its distance
+            reach = kLickerLeapReach;
+        } else if (executioner) {  // the learned reach (its AI's attacks), the turn's attack below
+            const LearnedAttack* a = FindAttack(g_unitAttacks, std::size(g_unitAttacks), e);
+            if (!a) a = FindAttack(g_classAttacks, std::size(g_classAttacks), vtable);
+            reach = a ? std::max(a->reach, 200.0f) : 250.0f;
+            attack = 0;
+        } else if (const LearnedAttack* a = FindAttack(g_unitAttacks, std::size(g_unitAttacks), e)) {
+            attack = a->action;
+            reach = a->reach;
+        } else if (majini) {
+            uintptr_t weapon = 0;
+            const char* held = mem::Read(e + 0x1B6C, weapon) && weapon ? UnitClassName(weapon) : nullptr;
+            static const char* const kMelee[] = { "uWp50", "uWp51", "uWp55", "uWp5a", "uWp69", "uWp72", "uWp73" };
+            bool melee = false;
+            for (const char* w : kMelee) melee = melee || (held && std::strcmp(held, w) == 0);
+            // The soldiers' stun rod uWp65 (user, 2026-11-16: "the military still wait a lot, much less aggressive than the villagers":
+            // taken for a gun, a soldier was forced only once its own AI had attacked; logged: no stun rod attack forced in a whole fight).
+            const bool stunRod = held && std::strcmp(held, "uWp65") == 0;
+            if (held && !melee && !stunRod) continue;  // a gun, a torch, dynamite...: its own attacks
+            attack = ActionIndexOf(e, stunRod ? "cEm10ActAtkStunRod" : melee ? "cEm10ActAtkOneHand" : "cEm10ActCatch");
+            reach = stunRod ? 200.0f : melee ? 170.0f : 130.0f;
+        } else if (const LearnedAttack* a = FindAttack(g_classAttacks, std::size(g_classAttacks), vtable)) {
+            attack = a->action;
+            reach = a->reach;
+        }
+        // An unarmed Majini (user, 2026-11-19: "forcing the attacks makes the bare-handed ones sometimes attack as if they had something in
+        // hand - nothing happens, the weapon makes the damage; force them to grab or to give the kicks they give when one grabs you from
+        // behind"): its grab or its kick only, in turn (a learned AtkOneHand stays after a weapon steal).
+        if (majini && !plagaOut && attack >= 0) {
+            uintptr_t weapon = 0;
+            const char* chosen = ActionNameOf(e, static_cast<uint32_t>(attack));
+            if ((!mem::Read(e + 0x1B6C, weapon) || !weapon) && !std::strstr(chosen, "Catch") && !std::strstr(chosen, "AtkKick")) {
+                const int grab = ActionIndexOf(e, "cEm10ActCatch"), kick = ActionIndexOf(e, "cEm10ActAtkKick");
+                const bool kickTurn = ((GetTickCount() / 1500) & 1) != 0;
+                attack = kickTurn && kick >= 0 ? kick : grab >= 0 ? grab : kick;
+                reach = 130.0f;
+            }
+        }
+        Asked* slot = nullptr;
+        for (Asked& a : asked)
+            if (a.enemy == e) {
+                slot = &a;
+                break;
+            }
+        // A plaga of an unknown kind: a forced attack, then one its own AI chooses, in turn (its own bite makes it a plaga B; forced at
+        // once each time, the headbutt it chose first left its AI no other choice - user, 2026-11-16).
+        if (plagaOut && !plagaB && slot && slot->askedAt) {
+            const LearnedAttack* a = FindAttack(g_unitPlagaAttacks, std::size(g_unitPlagaAttacks), e);
+            if (a && static_cast<int32_t>(a->tick - slot->askedAt) < 0) continue;
+        }
+        if (executioner) {  // its turn's attack (one it lacks: the next)
+            attack = -1;
+            const int first = slot ? slot->turn : 0;
+            for (int k = 0; k < static_cast<int>(std::size(kExecutionerTurns)) && attack < 0; ++k) {
+                const Turn& t = kExecutionerTurns[(first + k) % std::size(kExecutionerTurns)];
+                attack = ActionIndexOf(e, t.name);
+                if (attack >= 0) {
+                    if (t.reach > 0.0f) reach = t.reach;
+                    if (slot) slot->turn = (first + k) % static_cast<int>(std::size(kExecutionerTurns));
+                }
+            }
+        }
+        int plagaBite = -1;
+        if (plagaB) {  // odd turns the bite (from the front, or from behind as its AI does), even ones the headbutt; each within its reach
+            float q[4]{};
+            const bool behind = mem::SafeRead(reinterpret_cast<void*>(e + 0x40), q, sizeof(q)) && [&] {
+                float off = 2.0f * std::atan2(q[1], q[3]) - std::atan2(tp[0] - ep[0], tp[2] - ep[2]);
+                while (off > 3.14159265f) off -= 6.2831853f;
+                while (off < -3.14159265f) off += 6.2831853f;
+                return std::fabs(off) > 1.5708f;
+            }();
+            const int head = ActionIndexOf(e, "cEm10ActAtkPlagaHead");
+            int bite = ActionIndexOf(e, behind ? "cEm10ActAtkPlagaEatBackStart" : "cEm10ActAtkPlagaEatStart");
+            if (bite < 0) bite = ActionIndexOf(e, "cEm10ActAtkPlagaEatStart");
+            const bool biteTurn = slot && (slot->turn & 1);
+            attack = biteTurn ? (bite >= 0 && d <= kPlagaBiteReach ? bite : -1) : (head >= 0 && d <= kPlagaHeadReach ? head : -1);
+            if (attack < 0) continue;
+            reach = biteTurn ? kPlagaBiteReach : kPlagaHeadReach;
+            plagaBite = biteTurn ? bite : -1;
+        }
+        if (licker) {
+            static bool listed = false;  // its action table, once (the names below to check)
+            uint32_t count = 0;
+            mem::Read(e + 0x10D0, count);
+            if (count > 0x80) count = 0;
+            if (!listed && count) {
+                listed = true;
+                std::string all;
+                for (uint32_t k = 0; k < count; ++k) {
+                    char one[96];
+                    std::snprintf(one, sizeof(one), " %X %s", k, ActionNameOf(e, k));
+                    all += one;
+                }
+                LOG("forced attack: the licker's actions:%s", all.c_str());
+            }
+            int tongue = -1;
+            for (uint32_t k = 0; k < count && tongue < 0; ++k) {
+                const char* n = ActionNameOf(e, k);
+                if (std::strstr(n, "Tongue") && std::strstr(n, "Atk") && !std::strstr(n, "Catch") && !std::strstr(n, "Release"))
+                    tongue = static_cast<int>(k);
+            }
+            const int claw = ActionIndexOf(e, "cEm32ActAtkScratch"), leap = ActionIndexOf(e, "cEm32ActAtkMount");
+            attack = -1;
+            // Its far attacks only on its target's level (user, 2026-11-16: "frozen after a leap, and when it unfroze it grabbed me" -
+            // sampled: a leap forced from 6 m off a ledge 1.5 m above him hung in the air, its frame 0.6-1.1 for 1.3 s, until he walked
+            // under it and it grabbed him).
+            const bool level = std::fabs(ep[1] - tp[1]) < kLickerLevel;
+            if (d <= kLickerClaw) {
+                attack = claw;
+            } else if (level) {
+                const bool tongueOk = tongue >= 0 && d <= kLickerTongueReach, leapOk = leap >= 0 && d >= kLickerLeapFrom && d <= kLickerLeapReach;
+                const bool leapTurn = slot && (slot->turn & 1);
+                attack = tongueOk && (!leapOk || !leapTurn) ? tongue : leapOk ? leap : -1;
+            }
+            if (attack < 0) continue;
+            reach = attack == leap ? kLickerLeapReach : attack == tongue ? kLickerTongueReach : kLickerClaw;
+        }
+        if (attack < 0 || d > std::max(reach, 100.0f) + 10.0f) continue;
+        if (slot && now - slot->tick < 250) continue;  // its request taken at its next update; refused: asked again
+        const char* attackName = ActionNameOf(e, static_cast<uint32_t>(attack));
+        // Its grabs (a Majini's Catch, the licker's tongue and leap) are asked with their target as the other unit.
+        const bool catches = std::strstr(attackName, "Catch") != nullptr || std::strstr(attackName, "Tongue") != nullptr ||
+                             std::strstr(attackName, "Mount") != nullptr;
+        if (slot && catches && slot->caught && now - slot->caught < 3000) continue;
+        if (!slot) {
+            slot = &asked[0];
+            for (Asked& a : asked)
+                if (a.tick < slot->tick) slot = &a;
+            *slot = {};
+            slot->enemy = e;
+        }
+        slot->tick = now | 1;
+        if (catches) slot->caught = now | 1;
+        // Its goal and yaw on its target (its attacks turn it there; a licker's leap heads for that goal: forced from a run, it leapt
+        // towards its path's point and hung in the air - user, 2026-11-16).
+        if (majini || licker) {
+            mem::SafeWrite(reinterpret_cast<void*>(e + 0x1B80), tp, sizeof(tp));
+            mem::Write(e + 0x1B74, std::atan2(tp[0] - ep[0], tp[2] - ep[2]));
+        }
+        uintptr_t fn = 0;
+        if (!mem::Read(vtable + 0xDC, fn) || !fn) continue;
+        const bool ok = CallEnemyRequest(fn, e, attack, catches ? target : 0);
+        if (ok) {
+            slot->askedAction = static_cast<uint32_t>(attack);
+            slot->askedAt = now | 1;
+        }
+        if (ok && licker && d > kLickerClaw) ++slot->turn;  // the far ones in turn
+        if (plagaB) ++slot->turn;  // refused too: the other one next (never stuck on one its state refuses)
+        if (ok && plagaB) {
+            LOG("forced attack: the plaga B of %08X at %.0f cm -> %s", static_cast<unsigned>(e), d, plagaBite >= 0 ? "its bite" : "its headbutt");
+        }
+        if (ok && licker) LOG("forced attack: the licker %08X at %.0f cm -> %s", static_cast<unsigned>(e), d, attackName);
+        if (ok && executioner) {
+            slot->turn = (slot->turn + 1) % static_cast<int>(std::size(kExecutionerTurns));
+            LOG("forced attack: the Executioner %08X at %.0f cm -> %s (next turn %d)", static_cast<unsigned>(e), d, attackName, slot->turn);
+        }
+        const std::string key = std::string(name) + " -> " + attackName;
+        if (std::find(logged.begin(), logged.end(), key) == logged.end() && logged.size() < 64) {
+            logged.push_back(key);
+            LOG("forced attack: %08X's %s at %.0f cm (reach %.0f) -> %X %s: %s", static_cast<unsigned>(e), name, d, reach, attack,
+                attackName, ok ? "asked" : "refused");
+        }
+    }
+}
+
+void MajiniRushRequest(uintptr_t enemy, int* action, uintptr_t caller) {
+    if (!enemy || !action || *action < 0) return;
+    MajiniRushRequestCore(enemy, action, caller);
+    if (*action >= 0) NoteEnemyAttack(enemy, *action, caller);
+    if (*action >= 0) {
+        const char* now = ActionNameOf(enemy, static_cast<uint32_t>(*action));
+        if (std::strncmp(now, "cEm10Act", 8) == 0 && IsRushName(now)) NoteRushStart(enemy);
+    }
+}
+
+void MajiniRushRequestCore(uintptr_t enemy, int* action, uintptr_t caller) {
+    if (!g_moreRushes.load(std::memory_order_relaxed) || !enemy || !action || *action < 0 || EscapeCooldown(enemy)) return;
+    const uintptr_t base = reinterpret_cast<uintptr_t>(mem::Base());
+    if (caller < base || caller >= base + 0x1000000) return;  // the trainer's own requests
+    const char* asked = ActionNameOf(enemy, static_cast<uint32_t>(*action));
+    if (std::strncmp(asked, "cEm10Act", 8) != 0) return;  // the Majini family's actions only
+    // Never with its plaga out (user, 2026-11-16: "the parasite made a Majini grab with the arms it does not have: natively it cannot"; logged:
+    // its walk turned into DashCatch): its own plaga attacks only.
+    uintptr_t parasite = 0;
+    if (PlagaUnit(enemy) || (mem::Read(enemy + 0x1F9C, parasite) && parasite)) return;
+    const char* rush = std::strcmp(asked, "cEm10ActAtkOneHand") == 0   ? "cEm10ActAtkDashOneHand"
+                       : std::strcmp(asked, "cEm10ActAtkBothHand") == 0 ? "cEm10ActAtkDashBothHand"
+                       : std::strcmp(asked, "cEm10ActAtkStunRod") == 0  ? "cEm10ActAtkDashStunRod"
+                       : std::strcmp(asked, "cEm10ActCatch") == 0       ? "cEm10ActDashCatch"
+                                                                         : nullptr;
+    // Its rush heads for its goal point +0x1B80 (the dash's update turns it there every frame: VA 0xC14240 -> VA 0xC00540, which writes
+    // the yaw +0x1B74): the AI puts that point on its target when it asks an attack, but a walk's or a run's is a point of its path (user,
+    // 2026-11-12: "the native rushes aim at the character, here they rush in every direction"; measured: a walk's goal 2 m ahead of it,
+    // 8-10 m from player 1, and a converted rush facing 115 degrees away from him). So the goal is put on its target, a player, here.
+    uintptr_t target = 0;
+    float e[3]{}, t[3]{};
+    const bool haveTarget = mem::Read(enemy + 0x1BA4, target) && target && actors::PlayerIndex(target) >= 0 &&
+                            mem::SafeRead(reinterpret_cast<void*>(enemy + 0x30), e, sizeof(e)) &&
+                            mem::SafeRead(reinterpret_cast<void*>(target + 0x30), t, sizeof(t));
+    bool approach = false;
+    if (!rush && (std::strcmp(asked, "cEm10ActWalk") == 0 || std::strcmp(asked, "cEm10ActRun") == 0)) {
+        if (!haveTarget) return;
+        const float dx = t[0] - e[0], dz = t[2] - e[2];
+        const float d = std::hypot(dx, dz);
+        if (d < kDashCatchFrom || d > kDashTo || std::fabs(e[1] - t[1]) > 150.0f) return;
+        // Facing its target already, as a native rush starts (not a half turn on the spot into the dash).
+        float q[4]{};
+        if (!mem::SafeRead(reinterpret_cast<void*>(enemy + 0x40), q, sizeof(q))) return;
+        float off = 2.0f * std::atan2(q[1], q[3]) - std::atan2(dx, dz);
+        while (off > 3.14159265f) off -= 6.2831853f;
+        while (off < -3.14159265f) off += 6.2831853f;
+        if (std::fabs(off) > kRushFacing || !RushRollDue(enemy)) return;
+        // What it holds: a melee weapon (the blades, clubs, axes, wrenches, the bottle), or nothing (a grab).
+        uintptr_t weapon = 0;
+        const char* held = mem::Read(enemy + 0x1B6C, weapon) && weapon ? UnitClassName(weapon) : nullptr;
+        static const char* const kMelee[] = { "uWp50", "uWp51", "uWp55", "uWp5a", "uWp69", "uWp72", "uWp73" };
+        bool melee = false;
+        for (const char* w : kMelee) melee = melee || (held && std::strcmp(held, w) == 0);
+        const bool stunRod = held && std::strcmp(held, "uWp65") == 0;  // the soldiers' stun rod (2026-11-16)
+        if (held && !melee && !stunRod) return;  // a gun, a torch, dynamite...: its own attacks
+        rush = stunRod ? "cEm10ActAtkDashStunRod" : melee ? "cEm10ActAtkDashOneHand" : "cEm10ActDashCatch";
+        approach = true;
+    }
+    if (!rush) return;
+    // Only from where it can hit: a dash too close runs through its target, a dash grab too far grabs the air.
+    if (haveTarget) {
+        const float d = std::hypot(t[0] - e[0], t[2] - e[2]);
+        const bool grab = std::strcmp(rush, "cEm10ActDashCatch") == 0;
+        if (grab ? (d < kDashCatchFrom || d > kDashCatchTo) : (d < kDashFrom || d > kDashTo)) return;
+    } else if (approach) {
+        return;
+    }
+    if (!RollRush()) return;
+    const int index = ActionIndexOf(enemy, rush);
+    if (index < 0) return;
+    if (haveTarget) {  // the goal and the yaw on its target (the action's setup runs at its next update)
+        mem::SafeWrite(reinterpret_cast<void*>(enemy + 0x1B80), t, sizeof(t));
+        const float dx = t[0] - e[0], dz = t[2] - e[2];
+        if (dx * dx + dz * dz >= 1.0f) mem::Write(enemy + 0x1B74, std::atan2(dx, dz));
+    }
+    LOG("more rushes: %08X's %X (%s) -> %X (%s)%s, at player %d", static_cast<unsigned>(enemy), *action, asked, index, rush,
+        approach ? ", from its approach" : "", haveTarget ? actors::PlayerIndex(target) + 1 : 0);
+    *action = index;
 }
 
 void ExecutionerReleaseReaction(uintptr_t enemy, int* action, uintptr_t caller) {
@@ -876,7 +1848,8 @@ void RegisterLicker() {
           },
           .value = 0, .valueMin = 0, .valueMax = 2, .valueFormat = "%.0f",
           .choices = { "Coup reçu (par défaut)", "À genoux (ouvre un corps à corps)", "Recul d'un pas" } });
-    OnHud(DrawStruggle);
+    OnHud(HudKind::Prompt, DrawStruggle);
+    OnHud(HudKind::Prompt, DrawNdesuGrab);  // ndesu_foot.cpp's grab (SetNdesuGrabPrompts)
 
     Add({ .id = "combat.auto_escape", .name = "Échappements automatiques",
           .help = "Toutes les prises dont on se libère en se débattant (Majini, langue de licker, chien...) sont gagnées "
@@ -938,6 +1911,19 @@ void RegisterLicker() {
             return true;
         };
         butcher.tick = [pb] { g_madButcherReach.store(pb->value * 100.0f, std::memory_order_relaxed); };
+        Feature& chance = Add({ .id = "enemies.mad_butcher_chance", .name = "Bourreau en folie : chance",
+                                .help = "La chance que le bourreau passe en folie, avec « Bourreau en folie » : à chaque attaque, et au "
+                                        "plus une fois toutes les 3 s quand il s'approche à la distance réglée. 100 % (ou décoché) : "
+                                        "toujours, comme avant.",
+                                .category = "Ennemis", .kind = Kind::Toggle,
+                                .available = [] { return game::IsSupported(); },
+                                .value = 100, .valueMin = 0, .valueMax = 100, .valueFormat = "%.0f %%", .defaultOn = true });
+        Feature* const pbc = &chance;
+        chance.set = [pbc](bool on) {
+            g_madButcherChance = on ? pbc->value : 100.0f;
+            return true;
+        };
+        chance.tick = [pbc] { g_madButcherChance.store(pbc->value, std::memory_order_relaxed); };
     }
     {
         Feature& chainsaw = Add({ .id = "enemies.mad_chainsaw", .name = "Majini tronçonneuse en folie (Mad Chainsaw)",
@@ -956,6 +1942,37 @@ void RegisterLicker() {
             return true;
         };
         chainsaw.tick = [pc] { g_madChainsawReach.store(pc->value * 100.0f, std::memory_order_relaxed); };
+        Feature& chance = Add({ .id = "enemies.mad_chainsaw_chance", .name = "Majini tronçonneuse en folie : chance",
+                                .help = "La chance que le Majini à la tronçonneuse passe en folie, avec « Majini tronçonneuse en "
+                                        "folie » : à chaque attaque, et au plus une fois toutes les 3 s quand il s'approche à la "
+                                        "distance réglée. 100 % (ou décoché) : toujours, comme avant.",
+                                .category = "Ennemis", .kind = Kind::Toggle,
+                                .available = [] { return game::IsSupported(); },
+                                .value = 100, .valueMin = 0, .valueMax = 100, .valueFormat = "%.0f %%", .defaultOn = true });
+        Feature* const pcc = &chance;
+        chance.set = [pcc](bool on) {
+            g_madChainsawChance = on ? pcc->value : 100.0f;
+            return true;
+        };
+        chance.tick = [pcc] { g_madChainsawChance.store(pcc->value, std::memory_order_relaxed); };
+    }
+    {
+        Feature& rushes = Add({ .id = "enemies.more_rushes", .name = "Ruées des Majini plus fréquentes",
+                                .help = "Les Majini te foncent dessus plus souvent : chaque attaque (coup d'arme, saisie) devient "
+                                        "sa ruée avec le pourcentage du curseur, et un Majini qui s'approche à 2,5 - 6 m de toi "
+                                        "peut se lancer (au plus une fois toutes les 3 s) : ruée avec son arme, ou saisie en "
+                                        "courant s'il n'en a pas. Pour le balayage de la parade façon RE6.",
+                                .category = "Ennemis", .kind = Kind::Toggle,
+                                .available = [] { return game::IsSupported(); },
+                                .value = 50, .valueMin = 0, .valueMax = 100, .valueFormat = "%.0f %%" });
+        Feature* const pr = &rushes;
+        rushes.set = [pr](bool on) {
+            if (on && !EnsureEnemyActionHook()) return false;
+            g_rushChance = pr->value;
+            g_moreRushes = on;
+            return true;
+        };
+        rushes.tick = [pr] { g_rushChance.store(pr->value, std::memory_order_relaxed); };
     }
     Add({ .id = "combat.dying_grab_kill", .name = "Saisies mortelles en étant mourant",
           .help = "Une saisie quand tu es mourant te tue tout de suite avec le coup final de l'ennemi, sans lutte ni "
@@ -994,7 +2011,7 @@ void RegisterLicker() {
         g_backSeconds.store(pb->value, std::memory_order_relaxed);
         TickBackHold();
     };
-    OnHud(DrawBackHold);
+    OnHud(HudKind::Prompt, DrawBackHold);
 
     Feature& grace = Add({ .id = "combat.grab_grace", .name = "Délai avant les dégâts d'une prise",
                            .help = "Au début d'une prise où l'on peut se débattre, le jeu laisse un moment sans dégâts "

@@ -27,6 +27,7 @@
 
 namespace features {
 bool EnsurePadQueryHooks();                  // quick_knife.cpp: BeltLampTick runs on the game thread
+bool Player2Invisible();                     // player.cpp: "Joueur 2 invisible" hides the AI partner (solo)
 bool LoadWeaponArchive(const char* name);    // inventory.cpp: Image\Archive\<name>, kept loaded
 bool Player1InventoryOpen();                 // pickup.cpp: its shortcut ignored there
 bool OrganiserOpen();                        // knife_icon.cpp: the Organiser screen (the same)
@@ -236,7 +237,9 @@ void BeltLampTick() {
             continue;
         }
         const uintptr_t player = actors::Player(i);
-        const bool wanted = lamp.wanted.load(std::memory_order_relaxed) && player;
+        // Player 2's lamp stays out while "Joueur 2 invisible" hides the AI partner (user, 2026-11-20: one shortcut for both lamps; "in solo
+        // with player 2 invisible its lamp must not light even with its option on").
+        const bool wanted = lamp.wanted.load(std::memory_order_relaxed) && player && !(i == 1 && Player2Invisible());
         if (lamp.scheduler && (!wanted || player != lamp.player || !SchedulerAlive(lamp))) {
             if (SchedulerAlive(lamp)) Destroy(lamp, i);
             else Forget(lamp);
@@ -264,7 +267,8 @@ void RegisterBeltLamp() {
         Feature& lamp = Add({ .id = ids[i], .name = names[i],
                               .help = "La lumière de la lampe (le projecteur des grottes) part de la ceinture du joueur, "
                                       "vers l'avant, sans rien tenir : ses armes restent en main. Le curseur règle la "
-                                      "luminosité (x1 = la lampe du jeu).",
+                                      "luminosité (x1 = la lampe du jeu). La lampe du joueur 2 reste éteinte tant que "
+                                      "« Joueur 2 invisible » le cache (solo).",
                               .category = "Joueur", .kind = Kind::Toggle,
                               .available = [] { return game::IsSupported(); },
                               .value = 1, .valueMin = 0.25f, .valueMax = 5, .valueFormat = "x%.2f" });

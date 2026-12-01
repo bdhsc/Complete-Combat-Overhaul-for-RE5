@@ -23,6 +23,8 @@
 #include <vector>
 
 namespace features {
+bool BackEscapeThrowRefuses(uintptr_t enemy, int action);  // melee_tuning.cpp
+bool Re4FrontEscapeRefuses(uintptr_t enemy, int action);   // wesker_moves.cpp: "Désaisie façon RE4 (Leon)"
 const char* UnitClassName(uintptr_t object);  // parry.cpp: its DTI class name
 void OnPlayerAction(uintptr_t player, int action);  // swaps.cpp
 int SoloComboAction(uintptr_t player, int action);   // combo.cpp
@@ -33,6 +35,7 @@ void OnEnemyGrabRequest(uintptr_t enemy, int action);  // grabs.cpp
 bool WeskerPuppetRequest(uintptr_t enemy, int* action);  // wesker_moves.cpp: the Executioner in Jill's throw
 bool ParryRefusesEnemyAction(uintptr_t enemy, int action);  // parry.cpp: an Executioner's lift on a parried catch
 bool ParryRefusesPlayerAction(uintptr_t player, int action);  // parry.cpp: a startle after a parried spider's fall
+bool Player2Human();  // player.cpp: player 2's controller byte not the AI's (a person plays it)
 bool QuickShotRefusesPlayerAction(uintptr_t player, int action);  // quick_knife.cpp: no turns during RE6's shot motion
 bool KnifeSlotEmptyRefuses(uintptr_t player, int action);    // inventory.cpp: knife slot "Rien"
 bool SheathGunEmptyRefuses(uintptr_t player, int action);    // inventory.cpp: the knife slot's gun empty
@@ -46,6 +49,7 @@ void TrapLeverRequested(uintptr_t unit, int action);  // coop_solo.cpp: the trap
 bool PlayerInvincible(int index);                   // player.cpp
 void ExecutionerReleaseReaction(uintptr_t enemy, int* action, uintptr_t caller);  // licker.cpp: the release's reaction
 void FatalExecution(uintptr_t enemy, int* action, int* other);  // licker.cpp: a lift on a dying player 1 -> execution
+void MajiniRushRequest(uintptr_t enemy, int* action, uintptr_t caller);  // licker.cpp: "Ruées des Majini plus fréquentes"
 bool Re6LocomotionOn();  // movement.cpp: "Déplacement selon la direction (RE6)" on (no quick turn in RE6)
 void Re6QuickTurnAsked();  // movement.cpp: the quick turn's input turns the camera there
 void BigMajiniKeepsFooting(uintptr_t enemy, int* action);   // parry.cpp: their blow-off replaced
@@ -53,10 +57,14 @@ void ChainsawLegsAfterHit(uintptr_t enemy, int* action);    // parry.cpp: a parr
 bool MeleeSwapThrow(uintptr_t player, int action, uintptr_t caller);  // swaps.cpp: a melee slot swapped to Jill's throw
 bool MeleeWeaponSteal(uintptr_t player, int action, uintptr_t caller);  // swaps.cpp: RE6's weapon steal on an armed Majini
 bool MeleeEnvExecution(uintptr_t player, int action, uintptr_t caller);  // swaps.cpp: RE6's execution against an obstacle
+bool GunFinisherRefusesFire(uintptr_t player, int action);  // gun_finisher.cpp: RE9's gun finisher instead of the shot
 bool EnvHeightRequest(uintptr_t player, int action);                     // swaps.cpp: RE6's execution from a height
 bool Re6GroundRequest(uintptr_t player, int action);                 // wesker_moves.cpp: RE6's Ground with a two-handed weapon / knife
+bool KnifeOnlyHidesPrompt(bool finisher);  // wesker_moves.cpp: "... : seulement avec un couteau" on and no knife
+bool AxeHeldRefuses(uintptr_t enemy, int action);  // wesker_moves.cpp: RE9's axe counter's held Majini keeps its kneel
 void MeleeSwapBorrow(uintptr_t player, int action, uintptr_t caller);  // swaps.cpp: a slot swapped to Josh's moves
 bool StaminaStrict();                  // stamina.cpp: "Endurance stricte"
+bool StaminaHidesPrompts();            // stamina.cpp: "Endurance stricte" or "Endurance : cacher les prompts de mêlée"
 bool StaminaAllows();                  // stamina.cpp: the red arc not filling
 void StaminaSpendNative();             // stamina.cpp: a game prompt's cost (strict)
 void CoopSoloPressed(uintptr_t button, int slot);  // coop_solo.cpp: player 1's press on a co-op object
@@ -66,9 +74,14 @@ bool BeltLampOn();                                 // belt_lamp.cpp: a belt lamp
 bool CrankHoldsOpen(uintptr_t unit, int action, int a, int b, int c, int d);  // crank.cpp: a let-go crank's rewind
 bool FloorWaits(uintptr_t unit, int action, int a, int b, int c, int d, uintptr_t caller);  // levers.cpp: a platform
 bool MeleePromptButton(uintptr_t button);  // quick_knife.cpp: a melee prompt
+void MeleePromptOffered(uintptr_t button);  // quick_knife.cpp: "Corps à corps sur la touche de tir", its icon as it is offered
+uint16_t PlayerHeldItem(uintptr_t player);  // knife.cpp
+bool IsKnifeItem(uint16_t id);              // inventory.cpp
+bool KnifeDecapAvailable(bool finisher, uintptr_t owner);  // wesker_moves.cpp: this Finisher / Ground press plays the knife one (in hand or sheath, Majini)
 bool FinalFightPartnerFree();               // final_fight.cpp: the partner's limits stand aside in the final fight
 
 bool PlayerHeldByEnemy(uintptr_t p);  // camera.cpp: an enemy near him in a holding action (Catch / Hang / Hold / Mount)
+bool Re6LyingDown();                  // wesker_moves.cpp: player 1 lying on RE6's ground
 
 namespace {
 // uPlayer::RequestAction (player vtable +0xDC), RVA 0x75C900: void __thiscall(int action, int, int, int, int).
@@ -126,20 +139,25 @@ void RecordEnemy(uintptr_t enemy, int action, uintptr_t caller) {
 //           the RequestAction return addresses RVA 0x75DDD0 / 0x75DB93 / 0x75DCB3 tell them from plain attacks
 //           (user, 2026-10-14: "n'attaque pas" blocked the Majini rescue).
 std::atomic<uint32_t> g_p2Blocked{ 0 };  // bit per category
-uint32_t P2Blocked() { return FinalFightPartnerFree() ? 0 : g_p2Blocked.load(std::memory_order_relaxed); }
+// The AI partner's only (user, 2026-11-19, the story in local co-op: "Sheva is uncontrollable with the trainer, fine without it"): a person
+// playing player 2 has every action of hers.
+uint32_t P2Blocked() { return FinalFightPartnerFree() || Player2Human() ? 0 : g_p2Blocked.load(std::memory_order_relaxed); }
 std::atomic<DWORD> g_p1GrabTick{ 0 };     // when a grab (0x84 / 0x82) was requested for player 1, 0 = other action since
 uintptr_t g_blockedFor = 0;  // action array the mask was built from
 uint8_t g_blocked[256] = {};  // category bits per action id
 
+// Read from GetDTI's own code ("mov eax, dti; ret": B8 imm32 C3), never called (2026-11-20: the game crashed in the truck chase's end
+// cutscene - a /GS stack check failed in this function's exception handler, minidump re5dx9.exe.44436.dmp: calling a freed object's
+// "GetDTI" ran whatever its stale vtable pointed at, which wrecked the stack before the __except could catch anything).
 const char* ActionClassName(uintptr_t object) {
-    using GetDtiFn = void*(__fastcall*)(void* self, void* edx);
-    __try {
-        const uintptr_t vtable = *reinterpret_cast<uintptr_t*>(object);
-        void* dti = reinterpret_cast<GetDtiFn>(*reinterpret_cast<uintptr_t*>(vtable + 4 * 4))(reinterpret_cast<void*>(object), nullptr);
-        return dti ? *reinterpret_cast<const char**>(reinterpret_cast<uintptr_t>(dti) + 4) : nullptr;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    uintptr_t vtable = 0, fn = 0, dti = 0, name = 0;
+    uint8_t code[6]{};
+    if (!object || !mem::Read(object, vtable) || !mem::Read(vtable + 0x10, fn) || !mem::IsGameCode(reinterpret_cast<const void*>(fn), sizeof(code)) ||
+        !mem::SafeRead(reinterpret_cast<void*>(fn), code, sizeof(code)) || code[0] != 0xB8 || code[5] != 0xC3)
         return nullptr;
-    }
+    std::memcpy(&dti, code + 1, 4);
+    if (!mem::Read(dti + 4, name) || !name || IsBadStringPtrA(reinterpret_cast<const char*>(name), 64)) return nullptr;
+    return reinterpret_cast<const char*>(name);
 }
 
 // Also the parasite's rescue handler RVA 0x75DF90 (its request 0x37 returns at RVA 0x75E010).
@@ -400,6 +418,7 @@ void __fastcall HookRequestAction(void* self, void* edx, int action, int a, int 
         SheathGunEmptyRefuses(reinterpret_cast<uintptr_t>(self), action) ||
         KnifeRescueRefused(reinterpret_cast<uintptr_t>(self), action))
         return;
+    if (GunFinisherRefusesFire(reinterpret_cast<uintptr_t>(self), action)) return;  // RE9's gun finisher played instead
     if (action == 0x09 && reinterpret_cast<uintptr_t>(self) == actors::Player(0) && Re6LocomotionOn()) {
         LOG("RE6 locomotion: quick turn refused");
         Re6QuickTurnAsked();
@@ -578,6 +597,7 @@ bool WeskerKillOnInvinciblePlayer(uintptr_t enemy, int action) {
     return true;
 }
 
+
 bool __fastcall HookRequestCore(void* self, void* edx, int action, int a, int b, int c, int d) {
     if (g_logging.load(std::memory_order_relaxed) && actors::PlayerIndex(reinterpret_cast<uintptr_t>(self)) < 0)
         RecordEnemy(reinterpret_cast<uintptr_t>(self), action, reinterpret_cast<uintptr_t>(_ReturnAddress()));
@@ -598,10 +618,14 @@ bool __fastcall HookRequestCore(void* self, void* edx, int action, int a, int b,
     // wesker_moves.cpp: an Executioner in Jill's throw plays its phases (refused or replaced).
     if (!WeskerPuppetRequest(reinterpret_cast<uintptr_t>(self), &action)) return false;
     if (ParryRefusesEnemyAction(reinterpret_cast<uintptr_t>(self), action)) return false;
+    if (AxeHeldRefuses(reinterpret_cast<uintptr_t>(self), action)) return false;
     BigMajiniKeepsFooting(reinterpret_cast<uintptr_t>(self), &action);  // parry.cpp: no big Majini blown off
     FatalExecution(reinterpret_cast<uintptr_t>(self), &action, &b);
+    MajiniRushRequest(reinterpret_cast<uintptr_t>(self), &action, reinterpret_cast<uintptr_t>(_ReturnAddress()));
     ExecutionerReleaseReaction(reinterpret_cast<uintptr_t>(self), &action, reinterpret_cast<uintptr_t>(_ReturnAddress()));
     ChainsawLegsAfterHit(reinterpret_cast<uintptr_t>(self), &action);   // parry.cpp: "Vacille (jambes)"
+    if (BackEscapeThrowRefuses(reinterpret_cast<uintptr_t>(self), action)) return false;  // melee_tuning.cpp: thrown instead
+    Re4FrontEscapeRefuses(reinterpret_cast<uintptr_t>(self), action);  // wesker_moves.cpp: Leon's escape asked over its push-off
     MeleeEscapeRequest(reinterpret_cast<uintptr_t>(self), &action);     // melee_tuning.cpp: the back escape's Majini
     const bool result = g_requestCore(self, edx, action, a, b, c, d);
     OnEnemyGrabRequest(reinterpret_cast<uintptr_t>(self), action);  // grabs.cpp: "Saisies améliorées"
@@ -758,20 +782,57 @@ bool DefensiveWeskerPrompt(uintptr_t button) {
     return rva == 0x50C430 || rva == 0x50C730 || rva == 0x50C660 || rva == 0x50C790 || rva == 0x50C830;
 }
 
-// "Endurance stricte" (stamina.cpp, user 2026-10-26): player 1's presses on the game's melee prompts refused while the
-// red arc fills, else costing 500 each; not Wesker's defensive prompts (the game's dodges stay free: user), nor his
-// kneel 0x50C520 or injection 0x50C590 (the fight's end).
-bool StrictMeleePrompt(uintptr_t button, int player) {
+// "Endurance stricte" or "Endurance : cacher les prompts de mêlée" (stamina.cpp): player 1's game melee prompts hidden and refused while the
+// red arc fills (user, 2026-11-12: "the melee prompts show when I have no stamina left", then "just an option asking whether the prompts are
+// hidden or not when not strict": free there); not Wesker's defensive prompts (the game's dodges stay free: user), nor his kneel 0x50C520
+// or injection 0x50C590 (the fight's end).
+bool StaminaMeleePrompt(uintptr_t button, int player) {
     uintptr_t handler = 0;
-    if (!StaminaStrict() || !actors::SlotIs(player, 0) || !MeleePromptButton(button) || DefensiveWeskerPrompt(button))
-        return false;
+    if (!StaminaHidesPrompts() || !actors::SlotIs(player, 0) || !MeleePromptButton(button) || DefensiveWeskerPrompt(button)) return false;
     const uintptr_t rva = mem::Read(button + 0x3C, handler) ? handler - reinterpret_cast<uintptr_t>(mem::Base()) : 0;
+    // RE6's knife executions out of strict mode (user, 2026-11-16: "the RE6 knife executions - on the ground, from behind - must be usable
+    // without stamina in normal mode, only strict mode prevents them, as the RE6 dodges"; "not only free: available during the red
+    // recovery"): the Ground (the stomp prompt, kind 0x1B, handler RVA 0x76CC40) and the Leg Back (handler RVA 0x75DDE0) with the knife in
+    // hand become the knife Ground and the throat cut (Re6GroundRequest), paid with the knife's wear.
+    uint32_t kind = 0;
+    // RE4 Remake's knife finishers too (user, 2026-11-19): the Finisher Front / Back prompts (handlers RVA 0x76CAC0 / 0x76CA00).
+    // (user, 2026-11-19: "the knife Grounds and Finishers must be possible without stamina out of strict mode" - with a gun in hand and
+    // the knife in the sheath too, as they are played: KnifeDecapAvailable.)
+    if (!StaminaStrict() && (rva == 0x75DDE0 || rva == 0x76CC40 || rva == 0x76CAC0 || rva == 0x76CA00 ||
+                             (mem::Read(button + 0x1C, kind) && kind == 0x1B))) {
+        const uintptr_t p = actors::Player(0);
+        const bool finisher = rva == 0x76CAC0 || rva == 0x76CA00;
+        const bool ground = rva == 0x76CC40 || kind == 0x1B;
+        uintptr_t owner = 0;  // the enemy the prompt is on (button +4)
+        mem::Read(button + 4, owner);
+        if (p && (IsKnifeItem(PlayerHeldItem(p)) || ((finisher || ground) && KnifeDecapAvailable(finisher, owner)))) return false;
+    }
     return rva != 0x50C520 && rva != 0x50C590;
 }
+// RE6's ground (user, 2026-11-17: "make the melee prompts invisible and unusable while I lie on the ground after an RE6 slide or roll:
+// otherwise Chris teleports standing to play the blow"): player 1's melee prompts neither offered nor pressed while he lies there
+// (Re6LyingDown; not Wesker's defensive ones).
+bool GroundMeleePrompt(uintptr_t button, int player) {
+    if (!actors::SlotIs(player, 0) || !MeleePromptButton(button)) return false;
+    // "Ground / Finishers : seulement avec un couteau" without a knife: their prompts neither offered nor pressed (user, 2026-11-19). The
+    // Finisher Front / Back (handlers RVA 0x76CAC0 / 0x76CA00), the Ground (0x76CC40, the stomp prompt kind 0x1B).
+    uintptr_t handler = 0;
+    uint32_t kind = 0;
+    const uintptr_t rva = mem::Read(button + 0x3C, handler) && handler ? handler - reinterpret_cast<uintptr_t>(mem::Base()) : 0;
+    if ((rva == 0x76CAC0 || rva == 0x76CA00) && KnifeOnlyHidesPrompt(true)) return true;
+    if ((rva == 0x76CC40 || (mem::Read(button + 0x1C, kind) && kind == 0x1B)) && KnifeOnlyHidesPrompt(false)) return true;
+    return Re6LyingDown() && !DefensiveWeskerPrompt(button);
+}
+// "Endurance stricte" (stamina.cpp, user 2026-10-26): those prompts cost too (their move's "Coût", else the prompts' cost).
+bool StrictMeleePrompt(uintptr_t button, int player) { return StaminaStrict() && StaminaMeleePrompt(button, player); }
 
 void __fastcall HookOnPressed(void* button, void* edx, int player) {
+    if (GroundMeleePrompt(reinterpret_cast<uintptr_t>(button), player)) {
+        LOG("RE6 ground: a melee prompt pressed while lying refused");
+        return;
+    }
     const bool strict = StrictMeleePrompt(reinterpret_cast<uintptr_t>(button), player);
-    if (strict && !StaminaAllows()) {
+    if (!StaminaAllows() && StaminaMeleePrompt(reinterpret_cast<uintptr_t>(button), player)) {
         static DWORD logged = 0;
         if (GetTickCount() - logged > 2000) LOG("stamina: melee prompt refused (red arc filling)");
         logged = GetTickCount();
@@ -780,7 +841,10 @@ void __fastcall HookOnPressed(void* button, void* edx, int player) {
     uint8_t active = 0;
     if (strict) mem::Read(reinterpret_cast<uintptr_t>(button) + 0xA, active);
     uintptr_t owner = 0;
-    if (actors::SlotIs(player, 1) && (P2Blocked() & 1) &&
+    // Not aboard a vehicle (user, 2026-11-20, the truck of chapter 2-3: "the QTEs do not seem to work, I cannot dodge" - logged: the
+    // Ndesu's prompts kind 0x10 refused to player 2; "ignore them completely during the QTEs, as against Wesker"): every prompt there is a
+    // QTE, Sheva's press goes through.
+    if (actors::SlotIs(player, 1) && (P2Blocked() & 1) && actors::OnFoot(actors::Player(1)) &&
         mem::Read(reinterpret_cast<uintptr_t>(button) + 4, owner) && owner) {
         const auto enemies = actors::Enemies();
         // While an enemy holds player 1 its prompt is the partner's rescue (user, 2026-11-06: the Kipepeo's "Aide",
@@ -848,15 +912,17 @@ void TickSoloInjection() {
 
 // sActionButton's offer of a prompt to a player's manager (RVA 0x364690, thiscall(manager, button) ret 4; its one caller
 // RVA 0x3677B1, every frame; manager +8 = the player's slot, its list +0x2C0 / count +0x2C8 the prompts shown): the
-// melee prompts "Endurance stricte" refuses are not offered to player 1 (user, 2026-10-26: "refused but still shown").
+// melee prompts refused (StaminaMeleePrompt) are not offered to player 1 (user, 2026-10-26: "refused but still shown").
 using PromptOfferFn = void(__fastcall*)(void* manager, void* edx, void* button);
 PromptOfferFn g_promptOffer = nullptr;
 
 void __fastcall HookPromptOffer(void* manager, void* edx, void* button) {
     int slot = -1;
     if (button && mem::Read(reinterpret_cast<uintptr_t>(manager) + 8, slot) &&
-        StrictMeleePrompt(reinterpret_cast<uintptr_t>(button), slot) && !StaminaAllows())
+        ((!StaminaAllows() && StaminaMeleePrompt(reinterpret_cast<uintptr_t>(button), slot)) ||
+         GroundMeleePrompt(reinterpret_cast<uintptr_t>(button), slot)))
         return;
+    if (button && slot == actors::SlotOf(actors::Player(0))) MeleePromptOffered(reinterpret_cast<uintptr_t>(button));  // quick_knife.cpp: the fire key's icon
     g_promptOffer(manager, edx, button);
 }
 

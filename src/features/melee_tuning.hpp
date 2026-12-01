@@ -14,9 +14,26 @@ struct MoveTuning {
     bool kill = false;       // one-hit kill
     std::string backupId;    // the back-up move's feature id ("": "Par défaut", the move itself)
     bool followTurns = true;  // the first person's camera follows the body's turns during it (camera.cpp)
+    // Its cost (user, 2026-11-12: "every free melee blow, every series blow must have a stamina slider: some attacks must clearly cost more
+    // than others; RE6's knife moves cost no stamina but have a knife durability slider instead"): stamina points, or for a knife move
+    // (KnifeDurabilityMove) knife durability units; below 0 the default (the trainer's actions' cost, the knife wear option's).
+    float cost = -1.0f;
+    // "Sans invincibilité" (user, 2026-11-12: "every blow makes him invincible during its animation: two boxes per move, one cancelling it
+    // when the blow is started from the free melee, one when it is started natively; the only exception the counters and parries"): free =
+    // the shortcuts, the RE6 melee's series, the table's button; native = a game prompt (its own move, or a swapped one).
+    bool noInvincibleFree = false;
+    bool noInvincibleNative = false;
     bool HitsDefault() const { return reaction == kReactionGame && damage == 1.0f && critical < 0.0f && !kill; }
 };
 
+// The move started free (`native` false) or from a game prompt has its invincibility cancelled (MoveTuning::noInvincible*); its id.
+bool MoveVulnerable(const std::string& featureId, bool native);
+// A counter or a parry by nature (its id): always invincible, no "Sans invincibilité" boxes.
+bool CounterOrParryMove(const std::string& featureId);
+// A free melee move's own cost (MoveTuning::cost), -1 for the default; its feature id.
+float MoveCostOf(const std::string& featureId);
+// The moves that wear the knife instead of costing stamina: RE6's knife counter, throat cut and knife Ground, the knife grab escape.
+bool KnifeDurabilityMove(const std::string& featureId);
 // The tuning of a free melee move by its tuning id (TuningIdOf); false = none (the game's).
 bool GetMoveTuning(const std::string& id, MoveTuning& out);
 // The first person's camera follows the body's turns during the move (the table's "Suivi 1re pers.", default true).

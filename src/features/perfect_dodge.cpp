@@ -52,14 +52,18 @@
 #include "common/log.hpp"
 #include "common/mem.hpp"
 #include "common/wav.hpp"
+#include "ui/overlay.hpp"
 
 #include <windows.h>
+
+#include <imgui.h>
 
 #include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstring>
 #include <string>
+#include <mutex>
 #include <vector>
 
 namespace features {
@@ -81,6 +85,9 @@ bool ParriedWithin(DWORD ms);                  // parry.cpp
 bool EnsureRocketTimeHooks();                  // rocket_catch.cpp: the rockets' updates followed
 bool IncomingRocket(float* at, float& distance);  // rocket_catch.cpp
 bool StaminaAllows();                          // stamina.cpp
+const char* Re3PerfectDodgeMove(DWORD within);   // swaps.cpp: RE3's perfect dodge over the last dodge, if it becomes one
+bool StartChainedMove(const char* id);             // wesker_moves.cpp: a free melee move over the move in progress
+bool Re3DodgePlaying();                            // wesker_moves.cpp: one of RE3's dodges plays
 bool ParrySparesBlood(uintptr_t player);       // parry.cpp: a parry's window open (the parry takes the blow)
 bool Player1BlowTaken(uintptr_t attacker);     // parry.cpp: that enemy's blow just taken by player 1
 bool Player1InNeckBreak();                     // wesker_moves.cpp: his neck broken from behind (no dodge)
@@ -89,7 +96,6 @@ namespace {
 constexpr uint32_t kBlastHit = 0x00200000;  // blasts and fire (parry.cpp)
 constexpr DWORD kSameBlowMs = 400;          // the dodged blow's other call (its SubHealth / reaction), or another at once
 constexpr DWORD kTurnMs = 200;
-constexpr int kWeskerSounds = 20;           // research\re4r_snd\wesker\W1..W20
 constexpr uint32_t kCarrier = 0x81;         // the borrowed moves' action (wesker_moves.cpp)
 constexpr uintptr_t kShapeListVtable = 0xC413E8;  // (RVA)
 constexpr float kSphereHeight = 200.0f, kSphereBelow = 20.0f;  // cm, from his feet
@@ -101,10 +107,73 @@ std::atomic<DWORD> g_dodgeTick{ 0 };        // the last dodge asked, 0 = none (o
 std::atomic<DWORD> g_dodgedTick{ 0 };       // the last perfect dodge
 std::atomic<uintptr_t> g_dodged{ 0 };       // its enemy, for the aim
 std::atomic<bool> g_eventPending{ false };  // its sound and slow motion, started by the render thread
+// "Esquive parfaite : animations de RE3" (user, 2026-11-13: "on a perfect dodge in place the chosen animation is replaced by RE3's forward
+// one", "Dodge step becomes Dodge RE3 on a perfect dodge"): a perfect dodge in place, or of the "Dodge step" style, plays RE3 remake's
+// perfect dodge (Jill's roll) over it (swaps.cpp Re3PerfectDodgeMove).
+std::atomic<bool> g_re3Forward{ true };
+// "Esquive parfaite : éclair de RE3" (user, 2026-11-13: RE3 remake's visual effect; measured on the user's recording, research/re3r_anims/
+// captures/flash_profile.py): a warm white veil at once (about a third of the picture), its peak 4 frames later (about a half, stronger at
+// the edges: 0.54 against 0.31 in the middle), fading out over 12 more (0.25 s in all), then two dark reddish frames (the game's zoom blur)
+// and the picture back. Drawn over the game, under the menu.
+std::atomic<bool> g_flashOn{ true };
+DWORD g_flashStart = 0;  // render thread
+
+float FlashAmount(DWORD ms) {  // the veil's mean opacity
+    if (ms < 17) return 0.30f;
+    if (ms < 67) return 0.30f + (0.48f - 0.30f) * (ms - 17) / 50.0f;
+    if (ms < 183) return 0.48f + (0.29f - 0.48f) * (ms - 67) / 116.0f;
+    if (ms < 250) return 0.29f + (0.05f - 0.29f) * (ms - 183) / 67.0f;
+    return 0.0f;
+}
+
+// The game's picture redrawn (overlay::SceneCopy) with RE3's look (user, 2026-11-13: "there is no blur effect nor the odd edges"): its
+// colours split outwards (red zoomed most, blue not: fringes growing towards the edges, none in the middle), a zoom blur (the picture
+// zoomed a little more five times, faint), then the warm veil; the strength follows the flash's.
+void DrawRe3Flash() {
+    if (!g_flashStart) return;
+    const DWORD ms = GetTickCount() - g_flashStart;
+    if (ms > 300) {
+        g_flashStart = 0;
+        return;
+    }
+    overlay::WantSceneCopy();  // the next frame's picture
+    ImDrawList* dl = ImGui::GetBackgroundDrawList();
+    const ImVec2 size = ImGui::GetIO().DisplaySize, centre(size.x * 0.5f, size.y * 0.5f);
+    const bool dark = ms >= 267;
+    const float a = FlashAmount(ms), k = dark ? 0.7f : std::min(1.0f, a / 0.48f);  // 0..1
+    if (const unsigned long long scene = overlay::SceneCopy()) {
+        const ImTextureRef tex(static_cast<ImTextureID>(scene));
+        const auto quad = [&](float zoom, ImU32 col) {
+            const ImVec2 half(size.x * 0.5f * zoom, size.y * 0.5f * zoom);
+            dl->AddImage(tex, ImVec2(centre.x - half.x, centre.y - half.y), ImVec2(centre.x + half.x, centre.y + half.y), ImVec2(0, 0),
+                         ImVec2(1, 1), col);
+        };
+        dl->AddRectFilled(ImVec2(0, 0), size, IM_COL32(0, 0, 0, 255));
+        dl->AddCallback(overlay::AdditiveBlend, nullptr);
+        quad(1.0f + 0.030f * k, IM_COL32(255, 0, 0, 255));
+        quad(1.0f + 0.015f * k, IM_COL32(0, 255, 0, 255));
+        quad(1.0f, IM_COL32(0, 0, 255, 255));
+        dl->AddCallback(ImDrawCallback_ResetRenderState, nullptr);
+        for (int i = 1; i <= 5; ++i) quad(1.0f + 0.014f * k * static_cast<float>(i), IM_COL32(255, 255, 255, static_cast<int>(64.0f * k)));
+    }
+    if (dark) {  // the dark reddish frames
+        dl->AddRectFilled(ImVec2(0, 0), size, IM_COL32(40, 8, 6, 60));
+        return;
+    }
+    const float centreA = std::min(0.95f, 0.65f * a), edge = std::min(0.95f, 1.12f * a);
+    const float extra = centreA < 1.0f ? std::max(0.0f, (edge - centreA) / (1.0f - centreA)) : 0.0f;
+    const ImU32 veil = IM_COL32(215, 210, 198, static_cast<int>(centreA * 255.0f));
+    const ImU32 none = IM_COL32(215, 210, 198, 0), outer = IM_COL32(215, 210, 198, static_cast<int>(extra * 255.0f));
+    dl->AddRectFilled(ImVec2(0, 0), size, veil);
+    const float bx = size.x * 0.3f, by = size.y * 0.3f;  // the edges' bands, stronger outwards
+    dl->AddRectFilledMultiColor(ImVec2(0, 0), ImVec2(bx, size.y), outer, none, none, outer);
+    dl->AddRectFilledMultiColor(ImVec2(size.x - bx, 0), size, none, outer, outer, none);
+    dl->AddRectFilledMultiColor(ImVec2(0, 0), ImVec2(size.x, by), outer, outer, none, none);
+    dl->AddRectFilledMultiColor(ImVec2(0, size.y - by), size, none, none, outer, outer);
+}
 std::atomic<int16_t> g_lastHealth{ 0 };     // player 1's health at the last frame
-// 0 none, n = Wn. 0 at first: the saved choice is applied at the start unless it is 0 (index 0 is never re-applied,
-// so a starting 12 played W12 again after a reload with "Aucun" saved; user, 2026-10-29).
-std::atomic<int> g_sound{ 0 };
+// "Esquive parfaite : son de RE3" (user, 2026-11-13: "remove the sound list, they are all bad, I want RE3's"): sounds\re3_perfect_dodge.wav.
+std::atomic<bool> g_sound{ true };
 std::atomic<float> g_gain{ 2.0f };
 std::atomic<bool> g_slowOn{ true };
 std::atomic<float> g_slowSpeed{ 0.25f }, g_slowSeconds{ 4.0f };
@@ -331,8 +400,13 @@ struct Attached {
     std::vector<uintptr_t> units;
 };
 std::vector<Attached> g_attached;
+// The render thread's tick and parry.cpp's game-thread checks (EnemyAttackInSphere) both read it: a reference returned into the vector
+// went stale when the other thread grew or cleared it (caught access violations in a memmove, crash.log 2026-11-18 09:05 / 09:06). Locked,
+// and a copy returned.
+std::mutex g_attachedLock;
 
-const std::vector<uintptr_t>& AttachedUnits(uintptr_t enemy, uintptr_t p, const std::vector<uintptr_t>& enemies, DWORD now) {
+std::vector<uintptr_t> AttachedUnits(uintptr_t enemy, uintptr_t p, const std::vector<uintptr_t>& enemies, DWORD now) {
+    std::lock_guard<std::mutex> lock(g_attachedLock);
     Attached* entry = nullptr;
     for (Attached& a : g_attached)
         if (a.enemy == enemy) entry = &a;
@@ -341,7 +415,7 @@ const std::vector<uintptr_t>& AttachedUnits(uintptr_t enemy, uintptr_t p, const 
     entry->enemy = enemy;
     entry->tick = now ? now : 1;
     entry->units.clear();
-    static uint32_t words[kAttachedScan / 4];
+    static uint32_t words[kAttachedScan / 4];  // under the lock
     if (!mem::SafeRead(reinterpret_cast<void*>(enemy), words, sizeof(words))) return entry->units;
     const uintptr_t listVtable = reinterpret_cast<uintptr_t>(mem::Rva(kShapeListVtable));
     for (uint32_t w : words) {
@@ -382,7 +456,10 @@ uintptr_t AttackInSphere(uintptr_t p, int& shapeIndex, bool& weapon, float r, bo
     const float hi[3] = { pos[0] + r, pos[1] + kSphereHeight, pos[2] + r };
     const auto enemies = actors::Enemies();
     const DWORD now = GetTickCount();
-    if (g_attached.size() > 64) g_attached.clear();  // enemies gone
+    {
+        std::lock_guard<std::mutex> lock(g_attachedLock);
+        if (g_attached.size() > 64) g_attached.clear();  // enemies gone
+    }
     for (uintptr_t e : enemies) {
         float ep[3]{};
         int16_t health = 0;
@@ -493,11 +570,9 @@ void Dodged(uintptr_t attacker, DWORD now, const char* how) {
 }
 
 void PlayDodgeSound() {
-    const int n = g_sound.load(std::memory_order_relaxed);
-    if (n <= 0 || n > kWeskerSounds) return;
-    const std::wstring file = L"wesker\\W" + std::to_wstring(n) + L".wav";
+    if (!g_sound.load(std::memory_order_relaxed)) return;
     std::string error;
-    if (g_wave.Load(file.c_str(), g_gain.load(std::memory_order_relaxed), error)) {
+    if (g_wave.Load(L"re3_perfect_dodge.wav", g_gain.load(std::memory_order_relaxed), error)) {
         g_wave.Play();
         g_soundError.clear();
     } else if (error != g_soundError) {
@@ -512,6 +587,7 @@ void PlayDodgeSound() {
 // to the dodged enemy in kTurnMs (smoothstep, the enemy followed), from the camera eye once the camera faces it (the
 // shoulder offset, as the quick shot).
 void TickAim(uintptr_t p, DWORD now) {
+    if (g_armed && Re3DodgePlaying()) g_dodgedTick = now ? now : 1;  // RE3's perfect dodge: the window from its end
     if (g_armed) {
         uint32_t action = 0;
         if (Elapsed(g_dodgedTick.load(), now) > static_cast<DWORD>(g_aimWindow.load(std::memory_order_relaxed) * 1000.0f)) {
@@ -762,6 +838,12 @@ void Tick() {
     TickAuto(p, action, dodging, now);
     if (g_eventPending.exchange(false)) {
         PlayDodgeSound();
+        if (g_flashOn.load(std::memory_order_relaxed)) g_flashStart = now ? now : 1;
+        if (g_re3Forward.load(std::memory_order_relaxed))
+            if (const char* move = Re3PerfectDodgeMove(1000)) {
+                const bool started = StartChainedMove(move);
+                LOG("perfect dodge: RE3's %s %s", move, started ? "started over it" : "refused");
+            }
         g_armed = g_slowOn.load(std::memory_order_relaxed) || g_aimOn.load(std::memory_order_relaxed);
         g_turnStart = 0;
         g_outOfAim = false;
@@ -950,18 +1032,39 @@ void RegisterPerfectDodge() {
           },
           .available = [] { return game::IsSupported(); },
           .defaultOn = true });
-    std::vector<std::string> sounds = { "Aucun" };
-    for (int n = 1; n <= kWeskerSounds; ++n) sounds.push_back("W" + std::to_string(n) + (n == 12 ? " (par défaut)" : ""));
-    Add({ .id = "combat.perfect_dodge_sound", .name = "Esquive parfaite : son",
-          .help = "Un des sons de Wesker de Resident Evil 4 Remake (W1 à W20, ceux de la page d'écoute ; fichiers "
-                  "sounds\\wesker du dossier du trainer).",
-          .category = "Dodge", .kind = Kind::Choice,
-          .available = [] { return game::IsSupported(); },
-          .choose = [](int index) {
-              g_sound = std::clamp(index, 0, kWeskerSounds);
+    Add({ .id = "combat.perfect_dodge_flash", .name = "Esquive parfaite : éclair de RE3",
+          .help = "L'effet visuel de l'esquive parfaite de Resident Evil 3 Remake : l'image floutée en zoom, ses couleurs séparées "
+                  "vers les bords, sous un voile blanc chaud d'un quart de seconde plus fort sur les bords, puis un bref "
+                  "assombrissement.",
+          .category = "Dodge", .kind = Kind::Toggle,
+          .set = [](bool on) {
+              g_flashOn = on;
               return true;
           },
-          .value = 12, .valueMin = 0, .valueMax = kWeskerSounds, .valueFormat = "%.0f", .choices = sounds });
+          .available = [] { return game::IsSupported(); },
+          .defaultOn = true });
+    Add({ .id = "combat.perfect_dodge_re3_forward", .name = "Esquive parfaite : animations de RE3",
+          .help = "Une esquive parfaite sur place (le Quick Duck ou celle du style choisi) devient l'esquive parfaite avant de Jill "
+                  "dans Resident Evil 3 Remake (sa roulade) ; avec le style Dodge step, une esquive parfaite devient celle de RE3 "
+                  "dans sa direction (en visant : celle au pistolet).",
+          .category = "Dodge", .kind = Kind::Toggle,
+          .set = [](bool on) {
+              g_re3Forward = on;
+              return true;
+          },
+          .available = [] { return game::IsSupported(); },
+          .defaultOn = true });
+    OnHud(HudKind::Hud, DrawRe3Flash);
+    Add({ .id = "combat.perfect_dodge_sound_re3", .name = "Esquive parfaite : son de RE3",
+          .help = "Le son de l'esquive parfaite de Resident Evil 3 Remake (fichier sounds\\re3_perfect_dodge.wav du dossier du "
+                  "trainer).",
+          .category = "Dodge", .kind = Kind::Toggle,
+          .set = [](bool on) {
+              g_sound = on;
+              return true;
+          },
+          .available = [] { return game::IsSupported(); },
+          .defaultOn = true });
     Feature& volume = Add({ .id = "combat.perfect_dodge_volume", .name = "Esquive parfaite : volume du son",
                             .help = "100 % = celui du fichier ; au-delà, un limiteur évite la saturation.",
                             .category = "Dodge", .kind = Kind::Toggle,

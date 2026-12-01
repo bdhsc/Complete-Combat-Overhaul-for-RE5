@@ -26,10 +26,12 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <string>
 #include <vector>
 
 namespace features {
+bool Player2Local();  // player.cpp: a person plays player 2 on this computer
 bool EnsureSetMotionHook();  // swaps.cpp
 bool Player1Sprinting();     // movement.cpp
 uint16_t PlayerHeldItem(uintptr_t player);  // knife.cpp
@@ -60,10 +62,11 @@ bool BankList(uintptr_t p, int b, uintptr_t& data, bool& action) {
     return true;
 }
 
-// One list of DataDir\motions put into player 1's lists.
+// One list of DataDir\motions put into player 1's lists (player 2's for `who` 1: local co-op, a person playing it here).
 struct ForeignList {
     const char* file;  // in DataDir\motions
     const char* tool;  // what writes it (the error message)
+    int who = 0;       // whose lists
     uint8_t* list = nullptr;  // relocated, never freed (a motion in progress may still use it)
     uint32_t count = 0;       // its motions (slots 0..count-1)
     uint32_t fileSize = 0;    // its size
@@ -74,6 +77,7 @@ struct ForeignList {
     std::vector<uint8_t> slots;  // its slot of each of our motions
     DWORD lastScan = 0;
     uintptr_t noRoom = 0;  // the player whose lists had no room (logged once)
+    bool mirrorable = false;  // only in lists the game mirrors for a left-handed player (the action list, pl00wp06): not the damage banks
 
     bool Load() {
         if (list) return true;
@@ -161,7 +165,8 @@ struct ForeignList {
 
     // The slots of `data` for our motions: those already holding them (a list patched before: going back and forth
     // between two lists takes no more slots), the others its last empty ones (another list's motions are not empty).
-    bool ChooseSlots(uintptr_t data, std::vector<uint8_t>& chosen) const {
+    // `left`: the empty slots it leaves.
+    bool ChooseSlots(uintptr_t data, std::vector<uint8_t>& chosen, int* left = nullptr) const {
         uint16_t n = 0;
         if (!mem::Read(data + 6, n) || !n || n > 0x100) return false;
         std::vector<uint32_t> entries(n);
@@ -181,6 +186,22 @@ struct ForeignList {
             if (s < 0) return false;
             chosen[i] = static_cast<uint8_t>(s--);
         }
+        if (left) {
+            int empty = 0;
+            for (int k = 0; k <= s; ++k) empty += entries[k] ? 0 : 1;
+            *left = empty;
+        }
+        return true;
+    }
+
+    // Its motions may go into bank `k`'s list.
+    bool Allowed(int k) const {
+        if (mirrorable && (k == 0 || k == 3)) return false;
+        // RE4 remake's crouch never in pl00wp06 (2026-11-19: put there, the aim walk, the crouched aim and the walk diagonals broke).
+        if (k == 2 && std::strcmp(file, "re4r_crouch.lmt") == 0) return false;
+        // Nor in pl00wpdm, nor RE9's postures (2026-11-29: there for the first time - RE4 Remake's grab moves had filled it until they got a
+        // bank of their own - Leon's legs went wild in the close aim, the quick shot, the leans and at their ends).
+        if (k == 3 && (std::strcmp(file, "re4r_crouch.lmt") == 0 || std::strncmp(file, "re9_aim_", 8) == 0)) return false;
         return true;
     }
 
@@ -194,13 +215,23 @@ struct ForeignList {
             bool isAction = false;
             if (BankList(p, k, lists[k], isAction) && isAction && action < 0) action = k;
         }
-        for (const int k : { action, 0, 2, 3 }) {
-            if (k < 0 || !lists[k]) continue;
-            if (lists[k] == target && k == bank && OursIn(lists[k])) {
+        // The action list, then pl00damage, pl00wp06, pl00wpdm. Tried 2026-11-19: pl00wp06 before the damage lists (the left-handed mirror -
+        // a list put into pl00damage (bank 0) or pl00wpdm (bank 3) plays unmirrored for a left-handed player): RE4 remake's crouch list went
+        // into pl00wp06 and the aim walk, the crouched aim and the walk diagonals broke (user: "the diagonals are inverted, I cannot move
+        // while aiming any more, nor aim crouched"): never there (Allowed).
+        // Already in one of them: kept there.
+        for (const int k : { action, 0, 2, 3 })
+            if (k >= 0 && lists[k] && lists[k] == target && k == bank && Allowed(k) && OursIn(lists[k])) {
                 chosen = slots;
-            } else if (!ChooseSlots(lists[k], chosen)) {
-                continue;
+                b = k;
+                data = lists[k];
+                return true;
             }
+        // Else the first with room in that order. (Tried 2026-11-29: the best fit, the least room left - the lists then changed banks and RE4
+        // remake's walk diagonals went into pl00wpdm, the user saw Leon's legs go wild at an RE9 draw's end; RE9's / RE4 Remake's big lists have
+        // their own bank since, room is no longer short.)
+        for (const int k : { action, 0, 2, 3 }) {
+            if (k < 0 || !lists[k] || !Allowed(k) || !ChooseSlots(lists[k], chosen)) continue;
             b = k;
             data = lists[k];
             return true;
@@ -210,13 +241,27 @@ struct ForeignList {
 
     // Our motions into `chosen` slots of the list.
     void Patch(uintptr_t data, int b, const std::vector<uint8_t>& chosen) {
+        // Moved to another list: its old slots emptied first (2026-11-29: lists moved often then left their copies behind - player 1's
+        // damage list ended full of them, 0 of its ~70 free slots left).
+        if (target && (target != data || bank != b)) Unpatch();
         for (uint32_t i = 0; i < count; ++i) mem::Write<uint32_t>(data + 8 + 4 * chosen[i], Entry(i));
         slots = chosen;
         target = data;
         bank = b;
-        LOG("foreign motions: %s, %u motions in player 1's %s list (bank %X, slots %X..%X)", file, count,
-            b == 0 ? "damage" : "action", b, *std::min_element(chosen.begin(), chosen.end()),
+        LOG("foreign motions: %s, %u motions in player %d's %s list (bank %X, slots %X..%X)", file, count, who + 1,
+            b == 0 || b == 3 ? "damage (never mirrored)" : b == 2 ? "pl00wp06" : "action", b, *std::min_element(chosen.begin(), chosen.end()),
             *std::max_element(chosen.begin(), chosen.end()));
+    }
+
+    // A motion of ours on one of the player's 8 layers (playing or still blending out: its slot must keep it).
+    bool OnLayers(uintptr_t p) const {
+        if (!target || bank < 0 || !p) return false;
+        for (uint32_t n = 0; n < 8; ++n) {
+            uint16_t motion = 0xFFFF;
+            if (!mem::Read(p + 0x380 + 0xE0 * n + 4, motion) || (motion >> 8) != bank) continue;
+            if (std::find(slots.begin(), slots.end(), static_cast<uint8_t>(motion & 0xFF)) != slots.end()) return true;
+        }
+        return false;
     }
 
     void Unpatch() {
@@ -236,13 +281,13 @@ struct ForeignList {
         const DWORD tick = GetTickCount();
         if (!now && tick - lastScan < 500) return;
         lastScan = tick;
-        const uintptr_t p = actors::InGame() ? actors::Player(0) : 0;
+        const uintptr_t p = actors::InGame() && (who == 0 || Player2Local()) ? actors::Player(who) : 0;
         int b = -1;
         uintptr_t data = 0;
         std::vector<uint8_t> chosen;
         if (!p) return;
         if (!Find(p, b, data, chosen)) {
-            if (noRoom != p) LOG("foreign motions: %s, no room in player 1's lists", file);  // once per player
+            if (noRoom != p) LOG("foreign motions: %s, no room in player %d's lists", file, who + 1);  // once per player
             noRoom = p;
             return;
         }
@@ -252,11 +297,64 @@ struct ForeignList {
 
 ForeignList g_re6{ "re6_moves.lmt", "tools/import_re6_motions.py" };
 // RE4's lists (wesker_moves.cpp's pseudo banks 0x20 + n - 1): kept in player 1's lists once one of their moves played.
-ForeignList g_foreign[4] = { { "re4_leon_moves.lmt", "tools/re4_build_moves.py" },
+ForeignList g_foreign[5] = { { "re4_leon_moves.lmt", "tools/re4_build_moves.py" },
                              { "re4r_leon_parry.lmt", "tools/re4r_to_lmt.py" },
                              { "re4r_leon_grab_moves.lmt", "tools/re4r_to_lmt.py" },
-                               { "re6_evade.lmt", "tools/import_re6_motions.py" } };
-std::atomic<bool> g_foreignWanted[4]{};
+                               { "re6_evade.lmt", "tools/import_re6_motions.py" },
+                             // RE3 remake's dodges (user, 2026-11-13): Jill's, research/re3r_anims (tools/re4r_to_lmt.py, RE3's bone names)
+                             { "re3r_jill_dodges.lmt", "tools/re4r_to_lmt.py (research/re3r_anims)" } };
+std::atomic<bool> g_foreignWanted[5]{};
+// RE6's dual pistols (dual_pistols.cpp; tools/import_re6_motions.py duals): kept in player 1's lists once dual pistols were used.
+ForeignList g_dual{ "re6_dual.lmt", "tools/import_re6_motions.py" };
+std::atomic<bool> g_dualWanted{ false };
+// RE4 remake's crouched locomotion (wesker_moves.cpp's crouch walk; tools/make_re4r_crouch.py): kept in player 1's lists once used.
+ForeignList g_crouch{ "re4r_crouch.lmt", "tools/make_re4r_crouch.py" };
+std::atomic<bool> g_crouchWanted{ false };
+// Player 2's own copy (local co-op: its walk diagonals, movement.cpp TickAimWalkP2).
+ForeignList g_crouchP2{ "re4r_crouch.lmt", "tools/make_re4r_crouch.py", 1 };
+std::atomic<bool> g_crouchP2Wanted{ false };
+// The tactical reloads (shell_reload.cpp, "Balle dans la chambre (+1)"; user, 2026-11-16 / 17): other games' reloads with rounds left - 0 the
+// MP5's, RE4 remake's LE5 0810_reload; 1 the handguns', RE9 Leon's 1200_Reload; 2 the knife repair's, RE9's axe 1141_Sharpen (its hips and
+// legs Chris's standing pose) - tools/make_tactical_reloads.py. Kept in player 1's lists once a weapon of theirs is held (or the repair asked).
+ForeignList g_reloads{ "tactical_reloads.lmt", "tools/make_tactical_reloads.py" };
+std::atomic<bool> g_reloadsWanted{ false };
+// The climb on the kneeling Ndesu (ndesu_foot.cpp; user, 2026-11-22): Chris's side of RE4 Remake's parasite_attack (tools/make_gigante.py
+// --chris: 0-3 the starts F / B / L / R, 4 the idle loop, 5-7 the attacks, 8 the end). Kept in player 1's lists once used.
+ForeignList g_climb{ "re4r_ndesu_climb.lmt", "tools/make_gigante.py --chris" };
+std::atomic<bool> g_climbWanted{ false };
+// Leon's moves of RESIDENT EVIL requiem and RE4 remake's kicks (user, 2026-11-27: "one line Leon's blow (head stagger), one (leg stagger),
+// each a random one of its animations"; "take the animations and add a test that makes Chris play them, I tell you which is what"):
+// research/re9/poc/test/re9_leon_moves.lmt (tools/re4r_to_lmt.py, RE_GAME = RE9, the specs in specs.txt; names in re9_leon_moves.txt) - 0-16
+// RE9's ch0100_Attack (kicks, elbow, hook, step in), 17-24 RE4 remake's cha0_general 0900-0907 fatal kicks, 25-65 RE9's handgun aims /
+// shots / draw / regrip / run-turn shots and their verB..verF sets (the test). Kept in player 1's lists once used.
+ForeignList g_re9{ "re9_leon_moves.lmt", "tools/re4r_to_lmt.py (RE9, research/re9/poc/test/specs.txt)" };
+std::atomic<bool> g_re9Wanted{ false };
+// RE9's aim postures (movement.cpp; tools/make_re9_aims.py): one small list per weapon family and posture, re9_aim_<family>_<posture>.lmt
+// (slot 3 * phase + pitch, the axe's legs 9 + phase). Families 0 handguns / magnums, 1 SMGs, 2 assault rifles, 3 long pumps, 4 short pumps
+// (postures 0 close, 1 wall, 2 lean right, 3 lean left, 4 draw, 5 draw close, 6 quick shot, 7 its first person's), 5 RE9's axes (0 guard,
+// 1 strike, 2 / 3 their first person's). The
+// playing one is kept in player 1's lists; the others stay where they were put while there is room (a motion still blending out on a
+// layer keeps its id), given back when a new one finds none.
+constexpr int kRe9Families = 6, kRe9Postures = 8;
+ForeignList g_re9Posture[kRe9Families * kRe9Postures];
+std::string g_re9PostureFiles[kRe9Families * kRe9Postures];
+std::atomic<int> g_re9PostureWanted{ -1 };
+ForeignList* Re9PostureList(int family, int posture) {
+    static const char* const kFamilies[kRe9Families] = { "handgun", "smg", "rifle", "shotgun", "shotgun_short", "axe" };
+    static const char* const kPostures[kRe9Postures] = { "close", "wall", "lean_right", "lean_left", "draw", "draw_close", "quick", "quick_fp" };
+    static const char* const kAxe[6] = { "guard", "strike", "guard_fp", "strike_fp", "combo", "combo_fp" };
+    if (family < 0 || family >= kRe9Families || posture < 0 || posture >= (family == 5 ? 6 : kRe9Postures)) return nullptr;
+    const int k = family * kRe9Postures + posture;
+    ForeignList& list = g_re9Posture[k];
+    if (!list.file) {
+        g_re9PostureFiles[k] = std::string("re9_aim_") + kFamilies[family] + "_" + (family == 5 ? kAxe[posture] : kPostures[posture]) + ".lmt";
+        list.file = g_re9PostureFiles[k].c_str();
+        list.tool = "tools/make_re9_aims.py";
+        // The two-handed guns' right lean is also their left one, mirrored with the gun in the left hand (movement.cpp).
+        list.mirrorable = family >= 1 && family <= 4 && posture == 2;
+    }
+    return &list;
+}
 // RE4's synchronised pairs (user, 2026-10-31: HUNK's neck break and Leon's suplex played "in the void, no synchronised
 // animation"): research\re4_anims\poc\re4_pairs_shared_origin.lmt (tools/re4_build_moves.py pairs) copied to
 // DataDir\motions - even slots the Ganado's side for a Majini (0 suplexed, 2 neck broken, 4 / 6 front hold / kick-off,
@@ -300,7 +398,43 @@ bool TwoHanded(uint16_t item) {
 
 void AskRun(uintptr_t p);  // below
 
+// Player 1's lists cleared of motions left by the trainer's earlier instances (2026-11-29: lists moved between banks by a placement tried
+// that day, and hot reloads, left copies of our motions in his lists - the damage list full, 8 slots left in the action list): a list's own
+// entries point into its own data (its offsets made addresses at load); any other entry is a foreign motion, ours, none of this instance's
+// yet (its lists not placed). Once per player unit, before any list of ours is put in.
+void ClearStaleEntries(uintptr_t p) {
+    for (int b = 0; b < 4; ++b) {
+        uintptr_t object = 0, data = 0;
+        uint32_t size = 0;
+        uint16_t n = 0;
+        bool action = false;
+        if (!BankList(p, b, data, action) || !mem::Read(p + 0xA88 + 4 * b, object) || !mem::Read(object + 0x50, size) || !size ||
+            !mem::Read(data + 6, n) || !n || n > 0x100)
+            continue;
+        std::vector<uint32_t> entries(n);
+        if (!mem::SafeRead(reinterpret_cast<void*>(data + 8), entries.data(), 4u * n)) continue;
+        int cleared = 0;
+        for (uint16_t s = 0; s < n; ++s) {
+            const uint32_t e = entries[s];
+            if (!e || (e >= data && e < data + size)) continue;
+            mem::Write<uint32_t>(data + 8 + 4u * s, 0);
+            ++cleared;
+        }
+        if (cleared) LOG("foreign motions: %d motions left by earlier instances taken out of player 1's bank %X", cleared, b);
+    }
+}
+
 void Tick() {
+    static uintptr_t cleanedFor = 0;
+    if (const uintptr_t p = actors::InGame() ? actors::Player(0) : 0; p && p != cleanedFor) {
+        cleanedFor = p;
+        bool ours = false;
+        for (const ForeignList* list : { &g_re6, &g_foreign[0], &g_foreign[1], &g_foreign[3], &g_foreign[4], &g_dual, &g_crouch, &g_reloads,
+                                         &g_climb })
+            ours = ours || list->target != 0;
+        for (const ForeignList& list : g_re9Posture) ours = ours || list.target != 0;
+        if (!ours) ClearStaleEntries(p);  // (none of ours placed yet: every foreign entry is an earlier instance's)
+    }
     if (g_sprintChoice.load(std::memory_order_relaxed)) {
         const bool stale = g_sprintStale.exchange(false);
         g_re6.Tick(stale);
@@ -311,13 +445,28 @@ void Tick() {
             AskRun(p);
         }
     }
-    for (int k = 0; k < 4; ++k)
+    for (int k = 0; k < 5; ++k)
         if (g_foreignWanted[k].load(std::memory_order_relaxed)) g_foreign[k].Tick(false);
+    if (g_dualWanted.load(std::memory_order_relaxed)) g_dual.Tick(false);
+    if (g_crouchWanted.load(std::memory_order_relaxed)) g_crouch.Tick(false);
+    if (g_crouchP2Wanted.load(std::memory_order_relaxed)) g_crouchP2.Tick(false);
+    if (g_reloadsWanted.load(std::memory_order_relaxed)) g_reloads.Tick(false);
+    if (g_climbWanted.load(std::memory_order_relaxed)) g_climb.Tick(false);
+    if (g_re9Wanted.load(std::memory_order_relaxed)) g_re9.Tick(false);
+    const int posture = g_re9PostureWanted.load(std::memory_order_relaxed);
+    if (posture >= 0) g_re9Posture[posture].Tick(false);
 }
 
 void Unpatch() {
     g_re6.Unpatch();
     for (ForeignList& list : g_foreign) list.Unpatch();
+    g_dual.Unpatch();
+    g_crouch.Unpatch();
+    g_crouchP2.Unpatch();
+    g_reloads.Unpatch();
+    g_climb.Unpatch();
+    g_re9.Unpatch();
+    for (ForeignList& list : g_re9Posture) list.Unpatch();
     for (const EnemySlot& e : g_enemySlots) {  // still an LMT list holding our motion there (not a list freed with a level)
         uint8_t header[8]{};
         uint32_t entry = 0;
@@ -326,6 +475,69 @@ void Unpatch() {
             mem::Write<uint32_t>(e.data + 8 + 4u * e.slot, 0);
     }
     g_enemySlots.clear();
+}
+
+// No room for `needy` in the player's lists (user, 2026-11-29: RE9's running kick and the RE9 / RE4 Remake stagger blows stopped - "no room
+// in Chris's animation lists": the RE9 postures' small lists, kept while there was room, had taken it from re9_leon_moves.lmt's 66 motions,
+// and from re4r_leon_grab_moves.lmt's 94): the lists that can wait are given back - the RE9 postures first, then the move lists asked only
+// when a move starts - unless a motion of theirs is on the player's layers; then `needy` is put in again. They come back by themselves where
+// room is left (their Tick), or when asked next. Never given back here: the lists the game thread swaps in (the sprint, the crouch and walk
+// diagonals, the dual pistols, the tactical reloads).
+bool MakeRoom(ForeignList& needy) {
+    const uintptr_t p = actors::InGame() && (needy.who == 0 || Player2Local()) ? actors::Player(needy.who) : 0;
+    if (!p || !needy.list) return false;
+    // Not again within 3 s for the same list (a press asked it each time; the lists given back came back and were given back again).
+    static std::map<const ForeignList*, DWORD> tried;
+    const DWORD now = GetTickCount();
+    DWORD& last = tried[&needy];
+    if (last && now - last < 3000) return false;
+    last = now ? now : 1;
+    std::vector<ForeignList*> waiting;  // in the order they are given back
+    for (ForeignList& other : g_re9Posture) waiting.push_back(&other);
+    for (ForeignList* other : { &g_re9, &g_foreign[0], &g_foreign[1], &g_foreign[2], &g_foreign[3], &g_foreign[4], &g_climb })
+        waiting.push_back(other);
+    const auto canWait = [&](const ForeignList* other, uintptr_t data, int k) {
+        return other != &needy && other->who == needy.who && other->target == data && other->bank == k && !other->OnLayers(p);
+    };
+    // The list where the fewest motions need giving back: its empty slots and those of the lists that can wait there.
+    int action = -1;
+    uintptr_t lists[16] = {};
+    for (int k = 0; k < 16; ++k) {
+        bool isAction = false;
+        if (BankList(p, k, lists[k], isAction) && isAction && action < 0) action = k;
+    }
+    int bestK = -1, bestNeed = 0x7FFFFFFF;
+    uintptr_t bestData = 0;
+    for (const int k : { action, 0, 2, 3 }) {
+        if (k < 0 || !lists[k] || !needy.Allowed(k)) continue;
+        uint16_t n = 0;
+        if (!mem::Read(lists[k] + 6, n) || !n || n > 0x100) continue;
+        std::vector<uint32_t> entries(n);
+        if (!mem::SafeRead(reinterpret_cast<void*>(lists[k] + 8), entries.data(), 4u * n)) continue;
+        int empty = 0;
+        for (uint32_t e : entries) empty += e ? 0 : 1;
+        int room = empty;
+        for (const ForeignList* other : waiting)
+            if (canWait(other, lists[k], k)) room += static_cast<int>(other->count);
+        const int need = static_cast<int>(needy.count) - empty;
+        if (room >= static_cast<int>(needy.count) && need < bestNeed) bestNeed = need, bestK = k, bestData = lists[k];
+    }
+    if (bestK < 0) {
+        LOG("foreign motions: no list of player %d can hold %s's %u motions, even with the others given back", needy.who + 1, needy.file,
+            needy.count);
+        return false;
+    }
+    int freed = 0;
+    for (ForeignList* other : waiting) {
+        if (freed >= bestNeed) break;
+        if (!canWait(other, bestData, bestK)) continue;
+        LOG("foreign motions: %s given back to make room for %s (bank %X)", other->file, needy.file, bestK);
+        freed += static_cast<int>(other->count);
+        other->Unpatch();
+    }
+    needy.Tick(true);
+    LOG("foreign motions: %s %s after making room", needy.file, needy.target ? "put in" : "still without room");
+    return needy.target != 0;
 }
 
 // The player's RequestAction (vtable +0xDC): the run asked again, its motion set again.
@@ -428,10 +640,48 @@ void* Re6MeleeList(uint32_t& count) {
     return res;
 }
 
+// A foreign list's own motion-list resource, as re6_melee.lmt's (user, 2026-11-29: "can't you just make the lists bigger?" - Chris's four
+// lists are full, 0 to 68 empty slots, and a list may not pass 256 slots; re4r_leon_grab_moves.lmt's 94 motions and re9_leon_moves.lmt's 66
+// found no room, the moves failed - RE9's kicks, RE4 Remake's knife escape, a dodge played instead): the whole file in a bank of its own,
+// put into player 1's borrowed bank when one of its moves starts (wesker_moves.cpp PlayWeskerMove), taking no slot of his lists.
+void* OwnResource(ForeignList& f, const char* path, uint8_t*& cache, uint32_t& count) {
+    if (!f.Load()) {
+        Toast(f.loadError, false);
+        return nullptr;
+    }
+    count = f.count;
+    if (cache) return cache;
+    const uintptr_t p = actors::InGame() ? actors::Player(0) : 0;
+    uintptr_t live = 0, vtable = 0;
+    if (!p || !mem::Read(p + 0xA88 + 4, live) || !live || !mem::Read(live, vtable) ||
+        vtable != reinterpret_cast<uintptr_t>(mem::Rva(kMotionListVtable)))
+        return nullptr;
+    auto* res = static_cast<uint8_t*>(VirtualAlloc(nullptr, 0x100, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    if (!res) return nullptr;
+    if (!mem::SafeRead(reinterpret_cast<void*>(live), res, 0x68)) {
+        VirtualFree(res, 0, MEM_RELEASE);
+        return nullptr;
+    }
+    std::memset(res + 4, 0, 0x40);
+    std::memcpy(res + 4, path, std::min<size_t>(std::strlen(path) + 1, 0x3F));
+    const uint32_t refs = 0x100000, bytes = f.fileSize;  // its references never reaching 0 (the game would free it)
+    const uint32_t data = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(f.list));
+    std::memcpy(res + 0x44, &refs, 4);
+    std::memcpy(res + 0x50, &bytes, 4);
+    std::memcpy(res + 0x60, &data, 4);
+    cache = res;
+    LOG("foreign motions: %s's resource made at %p (%u motions): a bank of its own", f.file, res, f.count);
+    return res;
+}
+uint8_t* g_re9Resource = nullptr;
+uint8_t* g_re4rGrabResource = nullptr;
+void* Re9MovesList(uint32_t& count) { return OwnResource(g_re9, "trainer\\re9_leon_moves", g_re9Resource, count); }
+void* Re4rGrabMovesList(uint32_t& count) { return OwnResource(g_foreign[2], "trainer\\re4r_leon_grab_moves", g_re4rGrabResource, count); }
+
 // wesker_moves.cpp: motion `index` of RE4 list `which` (0 Leon's RE4 moves, 1 his RE4 Remake knife parries, 2 his knife
 // grab moves) on player 1, as (bank << 8) | slot; 0 when the file or the room is missing (a toast says why).
 uint32_t ForeignMotion(int which, uint16_t index) {
-    if (which < 0 || which >= 4) return 0;
+    if (which < 0 || which >= 5) return 0;
     ForeignList& list = g_foreign[which];
     if (!list.Load()) {
         Toast(list.loadError, false);
@@ -440,6 +690,7 @@ uint32_t ForeignMotion(int which, uint16_t index) {
     if (index >= list.count) return 0;
     g_foreignWanted[which] = true;
     list.Tick(true);
+    if (!list.target) MakeRoom(list);
     if (!list.target || list.bank < 0 || list.slots.size() != list.count) {
         Toast(std::string(list.file) + i18n::Tr(" : pas de place dans les listes d'animations de Chris"), false);
         return 0;
@@ -447,14 +698,141 @@ uint32_t ForeignMotion(int which, uint16_t index) {
     return (static_cast<uint32_t>(list.bank) << 8) | list.slots[index];
 }
 
+// dual_pistols.cpp: motion `index` of re6_dual.lmt on player 1, as (bank << 8) | slot; 0 when the file or the room is missing.
+// quiet: no toast (the SetMotion hook asks it on the game thread).
+uint32_t DualMotion(uint16_t index, bool quiet) {
+    if (!g_dual.Load()) {
+        if (!quiet) Toast(g_dual.loadError, false);
+        return 0;
+    }
+    if (index >= g_dual.count) return 0;
+    g_dualWanted = true;
+    if (!quiet) g_dual.Tick(true);
+    if (!quiet && !g_dual.target) MakeRoom(g_dual);
+    if (!g_dual.target || g_dual.bank < 0 || g_dual.slots.size() != g_dual.count) {
+        if (!quiet) Toast(std::string(g_dual.file) + i18n::Tr(" : pas de place dans les listes d'animations de Chris"), false);
+        return 0;
+    }
+    return (static_cast<uint32_t>(g_dual.bank) << 8) | g_dual.slots[index];
+}
+
+// wesker_moves.cpp's crouch walk: motion `index` of re4r_crouch.lmt on player 1 (0 idle, 1-4 walk forward / back / left / right, 5 / 6
+// diagonals, 7 / 8 turns), as (bank << 8) | slot; 0 when the file or the room is missing. quiet: no toast (the SetMotion hook).
+uint32_t Re4rCrouchMotion(uint16_t index, bool quiet) {
+    if (!g_crouch.Load()) {
+        if (!quiet) Toast(g_crouch.loadError, false);
+        return 0;
+    }
+    if (index >= g_crouch.count) return 0;
+    g_crouchWanted = true;
+    if (!quiet) g_crouch.Tick(true);
+    if (!quiet && !g_crouch.target) MakeRoom(g_crouch);
+    if (!g_crouch.target || g_crouch.bank < 0 || g_crouch.slots.size() != g_crouch.count) {
+        if (!quiet) Toast(std::string(g_crouch.file) + i18n::Tr(" : pas de place dans les listes d'animations de Chris"), false);
+        return 0;
+    }
+    return (static_cast<uint32_t>(g_crouch.bank) << 8) | g_crouch.slots[index];
+}
+
+// movement.cpp's walk diagonals for player 2 (local co-op): motion `index` of re4r_crouch.lmt in player 2's lists, 0 when missing (no toast).
+uint32_t Re4rCrouchMotionP2(uint16_t index) {
+    if (!g_crouchP2.Load() || index >= g_crouchP2.count) return 0;
+    g_crouchP2Wanted = true;
+    if (!g_crouchP2.target || g_crouchP2.bank < 0 || g_crouchP2.slots.size() != g_crouchP2.count) return 0;
+    return (static_cast<uint32_t>(g_crouchP2.bank) << 8) | g_crouchP2.slots[index];
+}
+
+// shell_reload.cpp's tactical reloads: motion `index` of re4r_reloads.lmt on player 1, as (bank << 8) | slot; 0 when the file or the room
+// is missing (put in his lists by Tick once asked). quiet: no toast (the SetMotion hook asks it on the game thread).
+uint32_t TacticalReloadMotion(uint16_t index, bool quiet) {
+    if (!g_reloads.Load()) {
+        if (!quiet) Toast(g_reloads.loadError, false);
+        return 0;
+    }
+    if (index >= g_reloads.count) return 0;
+    g_reloadsWanted = true;
+    if (!quiet) g_reloads.Tick(true);
+    if (!quiet && !g_reloads.target) MakeRoom(g_reloads);
+    if (!g_reloads.target || g_reloads.bank < 0 || g_reloads.slots.size() != g_reloads.count) {
+        if (!quiet) Toast(std::string(g_reloads.file) + i18n::Tr(" : pas de place dans les listes d'animations de Chris"), false);
+        return 0;
+    }
+    return (static_cast<uint32_t>(g_reloads.bank) << 8) | g_reloads.slots[index];
+}
+
+// wesker_moves.cpp's climb moves (ndesu_foot.cpp's climb on the kneeling Ndesu): motion `index` of re4r_ndesu_climb.lmt on player 1, as
+// (bank << 8) | slot; 0 when the file or the room is missing.
+uint32_t ClimbMotion(uint16_t index, bool quiet) {
+    if (!g_climb.Load()) {
+        if (!quiet) Toast(g_climb.loadError, false);
+        return 0;
+    }
+    if (index >= g_climb.count) return 0;
+    g_climbWanted = true;
+    if (!quiet) g_climb.Tick(true);
+    if (!quiet && !g_climb.target) MakeRoom(g_climb);
+    if (!g_climb.target || g_climb.bank < 0 || g_climb.slots.size() != g_climb.count) {
+        if (!quiet) Toast(std::string(g_climb.file) + i18n::Tr(" : pas de place dans les listes d'animations de Chris"), false);
+        return 0;
+    }
+    return (static_cast<uint32_t>(g_climb.bank) << 8) | g_climb.slots[index];
+}
+
+// wesker_moves.cpp's RE9 moves (kRe9Bank): motion `index` of re9_leon_moves.lmt on player 1, as (bank << 8) | slot; 0 when the file or the
+// room is missing. Re9MotionCount: its motions (0 when it cannot load).
+uint32_t Re9Motion(uint16_t index, bool quiet) {
+    if (!g_re9.Load()) {
+        if (!quiet) Toast(g_re9.loadError, false);
+        return 0;
+    }
+    if (index >= g_re9.count) return 0;
+    g_re9Wanted = true;
+    if (!quiet) g_re9.Tick(true);
+    if (!quiet && !g_re9.target) MakeRoom(g_re9);
+    if (!g_re9.target || g_re9.bank < 0 || g_re9.slots.size() != g_re9.count) {
+        if (!quiet) Toast(std::string(g_re9.file) + i18n::Tr(" : pas de place dans les listes d'animations de Chris"), false);
+        return 0;
+    }
+    return (static_cast<uint32_t>(g_re9.bank) << 8) | g_re9.slots[index];
+}
+uint32_t Re9MotionCount() { return g_re9.Load() ? g_re9.count : 0; }
+
+// movement.cpp's RE9 aim postures: motion `index` of the posture's list on player 1, as (bank << 8) | slot; 0 when it cannot be there (put in
+// at once when it becomes the playing one, then kept by Tick). No room: the other postures' lists given back, then tried again.
+uint32_t Re9PostureMotion(int family, int posture, uint16_t index) {
+    ForeignList* const list = Re9PostureList(family, posture);
+    if (!list || !list->Load() || index >= list->count) return 0;
+    const int k = static_cast<int>(list - g_re9Posture);
+    const bool changed = g_re9PostureWanted.exchange(k) != k;
+    if (changed || !list->target) {
+        list->Tick(true);
+        if (!list->target) {
+            for (ForeignList& other : g_re9Posture)
+                if (&other != list) other.Unpatch();
+            list->Tick(true);
+            if (!list->target && changed) MakeRoom(*list);  // the move lists not playing given back too (once per posture asked)
+        }
+    }
+    if (!list->target || list->bank < 0 || list->slots.size() != list->count) return 0;
+    return (static_cast<uint32_t>(list->bank) << 8) | list->slots[index];
+}
+
 bool MotionRootAt(uint32_t motionEntry, float frame, float (&out)[3]);      // below
 uint32_t EnemyMotionSlot(uintptr_t enemy, uint32_t entry, const char* what);  // below
+
+// movement.cpp: the root travel of a posture list's motion `index` at `frame` (the axe pierce's lunge, slot 12: never played).
+bool Re9PostureRootAt(int family, int posture, uint16_t index, float frame, float (&out)[3]) {
+    ForeignList* const list = Re9PostureList(family, posture);
+    if (!list || !list->Load() || index >= list->count) return false;
+    return MotionRootAt(list->Entry(index), frame, out);
+}
 
 // wesker_moves.cpp: the root travel of motion `index` of RE4 list `which` (0-2 ForeignMotion's, 3 the pairs) at `frame`,
 // cm in the motion's own frame (x side, z forward): bone 255's position track (usage 4), type 9 (keys of a float3 and
 // the frames to the next one, tools/lmt.py), linear between keys; false without one.
 bool ForeignRootAt(int which, uint16_t index, float frame, float (&out)[3]) {
-    ForeignList* const list = which == 3 ? &g_pairs : which == 4 ? &g_foreign[3] : which >= 0 && which < 3 ? &g_foreign[which] : nullptr;
+    ForeignList* const list = which == 3 ? &g_pairs : which == 4 ? &g_foreign[3] : which == 5 ? &g_foreign[4] : which == 6 ? &g_re9
+                              : which >= 0 && which < 3 ? &g_foreign[which] : nullptr;
     if (!list || !list->Load() || index >= list->count) return false;
     return MotionRootAt(list->Entry(index), frame, out);
 }
@@ -561,10 +939,14 @@ bool MotionRootYawAt(uint32_t motionEntry, float frame, float& yaw) {
 }
 
 bool ForeignRootYawAt(int which, uint16_t index, float frame, float& yaw) {
-    ForeignList* const list = which == 3 ? &g_pairs : which == 4 ? &g_foreign[3] : which >= 0 && which < 3 ? &g_foreign[which] : nullptr;
+    ForeignList* const list = which == 3 ? &g_pairs : which == 4 ? &g_foreign[3] : which == 5 ? &g_foreign[4] : which == 6 ? &g_re9
+                              : which >= 0 && which < 3 ? &g_foreign[which] : nullptr;
     if (!list || !list->Load() || index >= list->count) return false;
     return MotionRootYawAt(list->Entry(index), frame, yaw);
 }
+
+// wesker_moves.cpp (gun finishers): re4_pairs_shared_origin.lmt loaded with that slot.
+bool PairSlotLoaded(uint16_t index) { return g_pairs.Load() && index < g_pairs.count; }
 
 // wesker_moves.cpp: the enemy's side `index` of an RE4 pair on `enemy`, as (bank << 8) | slot of its own lists; 0 when
 // the file or the room is missing (a toast says why).
@@ -619,7 +1001,64 @@ uint32_t EnemyMotionSlot(uintptr_t enemy, uint32_t entry, const char* what) {
     return 0;
 }
 
+// ndesu_foot.cpp: RE4 Remake's El Gigante attacks played by the Ndesu (user, 2026-11-22: "the Gigante's moves will make the real balance
+// of the fight"): DataDir\motions\re4r_gigante.lmt (tools/re4r_to_lmt.py --rig giant), motion `index` put in the Ndesu's own lists as
+// the pairs' victims are; (bank << 8) | slot, 0 when the file or the room is missing (a toast says why).
+ForeignList g_gigante{ "re4r_gigante.lmt", "tools/re4r_to_lmt.py --rig giant" };
+
+uint32_t GiganteMotion(uintptr_t enemy, uint16_t index) {
+    if (!g_gigante.Load()) {
+        Toast(g_gigante.loadError, false);
+        return 0;
+    }
+    if (!enemy || index >= g_gigante.count) return 0;
+    return EnemyMotionSlot(enemy, g_gigante.Entry(index), "re4r_gigante.lmt");
+}
+
+void LogWalkState();  // movement.cpp: the walk during actions' and the leg layer's state
+// "Diagnostic : état des animations du joueur 1" (user, 2026-11-19: "after chapter 1-1's weapons cutscene the diagonals, the aim walk and the
+// crouch are broken - now and then, not always"): every list of ours, the bank it was put into and whether that bank's list still holds it.
+void LogForeignState() {
+    const uintptr_t p = actors::InGame() ? actors::Player(0) : 0;
+    LOG("state: player 1 %08X (slot %d)", static_cast<unsigned>(p), actors::SlotOf(p));
+    if (!p) return;
+    for (int b = 0; b < 8; ++b) {
+        uintptr_t data = 0, object = 0;
+        bool action = false;
+        char path[64]{};
+        if (mem::Read(p + 0xA88 + 4 * b, object) && object) mem::SafeRead(reinterpret_cast<void*>(object + 4), path, sizeof(path) - 1);
+        BankList(p, b, data, action);
+        LOG("state: bank %d object %08X data %08X %s", b, static_cast<unsigned>(object), static_cast<unsigned>(data), path);
+    }
+    const auto one = [p](const ForeignList& f, const char* wanted) {
+        uintptr_t data = 0;
+        bool action = false;
+        const bool there = f.bank >= 0 && BankList(p, f.bank, data, action);
+        LOG("state: %s: %s, loaded %d (%u motions), bank %d, target %08X, the bank's data now %08X, ours in it %d, slots %u%s%s", f.file, wanted,
+            f.list != nullptr, f.count, f.bank, static_cast<unsigned>(f.target), static_cast<unsigned>(data), there && f.OursIn(data) ? 1 : 0,
+            static_cast<unsigned>(f.slots.size()), f.loadError.empty() ? "" : ", error: ", f.loadError.c_str());
+    };
+    one(g_re6, "sprint");
+    for (int i = 0; i < 5; ++i) one(g_foreign[i], g_foreignWanted[i].load() ? "wanted" : "not wanted");
+    one(g_dual, g_dualWanted.load() ? "wanted" : "not wanted");
+    one(g_crouch, g_crouchWanted.load() ? "wanted" : "not wanted");
+    one(g_reloads, g_reloadsWanted.load() ? "wanted" : "not wanted");
+    LogWalkState();
+}
+
+// player.cpp's inverted weapon motions: RE6's sprint motion (made for Chris's body) played instead of the run while sprinting.
+bool Re6SprintMotionChosen() { return g_sprintChoice.load(std::memory_order_relaxed) != 0; }
+
 void RegisterRe6Motions() {
+    Add({ .id = "diag.player_anim_state", .name = "Diagnostic : état des animations du joueur 1",
+          .help = "Écrit dans trainer.log où sont les listes d'animations du trainer chez le joueur 1 et l'état de la marche en visant (à "
+                  "lancer quand les diagonales, la marche en visant ou l'accroupi ne marchent plus).",
+          .category = "Diagnostic", .kind = Kind::Action,
+          .run = [] {
+              LogForeignState();
+              return true;
+          },
+          .available = [] { return actors::InGame(); } });
     Add({ .id = "player.sprint_re6_motion", .name = "Animation du sprint (RE6)",
           .help = "L'animation que joue Chris quand il sprinte (« Sprint (tenir la course) ») : celle de la course du jeu, "
                   "ou le sprint de RE6 (bras qui balancent pour les pistolets, magnums, couteaux et grenades ; arme à "

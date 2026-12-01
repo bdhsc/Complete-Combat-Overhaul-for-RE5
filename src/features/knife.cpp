@@ -32,8 +32,11 @@
 #include <vector>
 
 namespace features {
+
+float Re9ReticleCriticalLoss();  // re9_reticle.cpp: the open reticle's critical value loss (0: none)
 bool ParryIgnoresHit(uintptr_t enemy, void* hit);  // parry.cpp
 bool GrabKeepsHolder(uintptr_t enemy, void* hit);  // grabs.cpp
+bool Re9PinnedHit(uintptr_t enemy);                // wesker_moves.cpp: RE9's pinned Majini let go before a hit lands
 bool QuickShotTarget(uintptr_t enemy);              // quick_knife.cpp: the RE6-style quick shot's enemy
 void QuickShotSawHit(uintptr_t enemy);
 void RecordBulletDamage(uintptr_t enemy, uint16_t item, int damage, bool head);  // quick_knife.cpp
@@ -42,6 +45,7 @@ float WeaponCritical(uint16_t item);             // fire_rate.cpp: "Coups critiq
 bool WeaponHitsNotBullets(uint16_t item);        // fire_rate.cpp: launchers, bow, flamethrower
 bool MajiniHeadFlash(uintptr_t enemy);             // parry.cpp: DmgHead with a stagger motion (melee prompt)
 void KnifeWearHit(int player);                     // knife_icon.cpp: a player's knife hit an enemy
+void NoteKnifeHitForBlood(int player);             // new_weapons.cpp: the blade's blood looked for (hidden on some weapons)
 const char* UnitClassName(uintptr_t object);       // parry.cpp: its DTI class name
 // fire_rate.cpp: the knives' rows of the weapon table (user, 2026-11-05: "each knife its own power, criticals, range,
 // stagger...; no global knife power"; their options of the Couteau tab gone).
@@ -193,7 +197,7 @@ template <class Fn> void ForEachKnifeAttackShape(Fn fn) {
         uint32_t count = 0;
         if (!mem::Read(record + 4, item) || !mem::Read(record + 0x2C, unit) || !unit) continue;
         item &= 0xFFFF;
-        if (item != 0x0101 && item != 0x010E && item != 0x0123 && item != 0x0124) continue;
+        if (!IsKnifeItem(static_cast<uint16_t>(item))) continue;  // the knives and the other games' melee weapons (new_weapons.cpp)
         if (!mem::Read(unit + 0x1290 + 4, array) || !array || !mem::Read(unit + 0x1290 + 0x18, count) || count > 64) continue;
         for (uint32_t i = 0; i < count; ++i) {
             uintptr_t shape = 0;
@@ -517,6 +521,7 @@ void __fastcall HookOnHit(void* enemy, void* edx, void* hit) {
     const uintptr_t e = reinterpret_cast<uintptr_t>(enemy);
     if (hit && ParryIgnoresHit(e, hit)) return;  // the parry's riposte leaves its enemy untouched (parry.cpp)
     if (hit && GrabKeepsHolder(e, hit)) return;  // another enemy's grab on the Majini holding player 1 (grabs.cpp)
+    if (hit) Re9PinnedHit(e);  // pinned to the wall by RE9's kick: let go for the blow's reaction (wesker_moves.cpp)
     if (hit && QuickShotTarget(e) && IsPlayer1Hit(hit, 0x00080000)) QuickShotSawHit(e);  // before its reaction
     if (g_hitDiff.load(std::memory_order_relaxed) && hit) TakeDiffSnapshot(e, hit);
     // The critical value: the weapon's own (upgrades included) times its "Coups critiques par arme" slider, the fraction
@@ -529,6 +534,16 @@ void __fastcall HookOnHit(void* enemy, void* edx, void* hit) {
             wanted = whole + (Roll((scaled - whole) * 100.0f) ? 1.0f : 0.0f);
         }
     if (wanted < 0.0f && known && WantsCritical(hit)) wanted = 100.0f;
+    // "Réticule de RE9" (re9_reticle.cpp): player 1's bullet shot with the reticle open loses its slider's points of chance (the value is the
+    // chance x 8), the fraction rolled; the 100 % boxes stay.
+    if (known && wanted < 100.0f && IsPlayer1Hit(hit, 0x00080000))
+        if (const float loss = Re9ReticleCriticalLoss(); loss > 0.0f) {
+            const float base = wanted >= 0.0f ? wanted : critical;
+            if (base > 0.0f) {
+                const float scaled = std::max(0.0f, base - loss), whole = std::floor(scaled);
+                wanted = whole + (Roll((scaled - whole) * 100.0f) ? 1.0f : 0.0f);
+            }
+        }
     if (wanted < 0.0f && known) {  // the knife's row: its chance, either player
         uint32_t flags = 0;
         const int who = mem::Read(reinterpret_cast<uintptr_t>(hit) + 0x3C, flags) && (flags & 0x00400000) ? KnifeHitPlayer(hit) : -1;
@@ -542,7 +557,10 @@ void __fastcall HookOnHit(void* enemy, void* edx, void* hit) {
     g_onHit(enemy, edx, hit);
     if (tunedMelee) MeleeHitEnd(e, hit, melee);
     if (forced) mem::Write(reinterpret_cast<uintptr_t>(hit) + 0x38, critical);
-    if (const int who = hit ? KnifeHitPlayer(hit) : -1; who >= 0) KnifeWearHit(who);  // knife_icon.cpp: "Durabilité du couteau"
+    if (const int who = hit ? KnifeHitPlayer(hit) : -1; who >= 0) {
+        KnifeWearHit(who);  // knife_icon.cpp: "Durabilité du couteau"
+        NoteKnifeHitForBlood(who);
+    }
     if (hit) PlagaFlash(e, hit);
     if (hit) FlyerMeleeReaction(e, hit);
     // Research: the big enemies (uEm20 Executioner, uEm26, uEm27, uEm23 Gatling, uEm24 / uEm12 chainsaw, uEm13, uEm14):

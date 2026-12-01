@@ -812,7 +812,7 @@ void TickCollapseP2Falls() {
 
 void RegisterSoloScenario() {
     OnFrame(TickAnswerSummary);
-    OnHud(DrawSurvival);
+    OnHud(HudKind::Hud, DrawSurvival);
     OnRestore(RestoreSurvivalTimers);
     Add({ .id = "scenario.survival_timer", .name = "Survie du chapitre 1-1 : compte à rebours",
           .help = "Au combat de la fin du chapitre 1-1, affiche en haut de l'écran le temps qu'il reste à tenir (sans les "

@@ -29,7 +29,9 @@
 #include <vector>
 
 namespace features {
-uintptr_t CameraBlock(int slot);         // used by player.cpp (lefty camera)
+uintptr_t CameraBlock(int slot, int viewport = 0);  // used by player.cpp (lefty camera); viewport 1 = player 2's split screen
+bool Re9QuickPostureOn();  // movement.cpp: RE9's quick shot posture on player 1 (no iron sight in it)
+bool Player2Local();  // player.cpp: a person plays player 2 on this computer
 bool CameraBlocksReady();
 bool VolcanoFinishPlaying();  // final_fight.cpp: the volcano Wesker's finish under way
 bool QuickShotCutsScope();     // quick_knife.cpp: an RE6 quick shot under way (the scope cut)
@@ -39,14 +41,20 @@ bool EnsureEnemyActionHook();  // action_log.cpp: every unit's request core (the
 std::string Player1NativeMoveId(uintptr_t p, uint32_t action);  // swaps.cpp: the free melee move player 1's action plays
 bool MoveFollowsTurns(const std::string& id);                    // melee_tuning.cpp: its "Suivi 1re pers." column
 const char* ActiveCombatMoveId();                                // wesker_moves.cpp: the trainer move playing
+void TacticalMagazineFrame();                                    // shell_reload.cpp: the handgun's magazine in the left hand (game thread)
+void SharpenKnifeFrame();                                        // wesker_moves.cpp: the knife turned at the sharpening's end (game thread)
 
 namespace {
 bool Supported() { return game::IsSupported(); }
 
-uintptr_t CameraOwner() {
-    uintptr_t a = 0, b = 0, c = 0;
-    if (!mem::Read(reinterpret_cast<uintptr_t>(mem::Rva(0xE3457C)), a) || !a) return 0;
-    if (!mem::Read(a + 0x34, b) || !b) return 0;
+// The active camera of a viewport's controller (sCamera [RVA 0xE3457C]: one viewport per 0x5E0 from +0x30, its uCameraCtrl at +4). Viewport 1
+// is player 2's in the local co-op split screen (read live, 2026-11-20: its eye / target around Sheva, its own parameter blocks); only taken
+// when it holds a camera controller (vtable RVA 0xB6CA30).
+uintptr_t CameraOwner(int viewport = 0) {
+    uintptr_t a = 0, b = 0, c = 0, vtable = 0;
+    if (viewport < 0 || viewport > 1 || !mem::Read(reinterpret_cast<uintptr_t>(mem::Rva(0xE3457C)), a) || !a) return 0;
+    if (!mem::Read(a + 0x34 + 0x5E0 * viewport, b) || !b) return 0;
+    if (viewport && (!mem::Read(b, vtable) || vtable != reinterpret_cast<uintptr_t>(mem::Rva(0xB6CA30)))) return 0;
     if (!mem::Read(b + 0x1B0, c)) return 0;
     return c;
 }
@@ -182,7 +190,9 @@ void MarkPresetsDirty() {
 }
 
 void RenamePresetAction(int i) {
-    if (g_presetActions[i]) g_presetActions[i]->name = "Activer le preset « " + g_presets[i].name + " »";
+    // Built in the current language (user, 2026-11-25: it stayed French in English); DrawCameraPanel builds them again at a language change.
+    if (g_presetActions[i])
+        g_presetActions[i]->name = std::string(i18n::Tr("Activer le preset « ")) + i18n::Tr(g_presets[i].name) + i18n::Tr(" »");
 }
 
 // Pushes one option of a preset into the live option. Unavailable options (menus, loading) only remember the wish:
@@ -228,6 +238,11 @@ bool g_scopedRifle = false;  // player 1 aims with a scoped rifle: the patch is 
 // too (camera behind the gun, aligned with its crosshair): while a mounted gun is held the patch is lifted.
 mem::Patch g_keepInMelee("camera.keep_in_melee", 0x441F71, { 0x76, 0x14 }, { 0xEB, 0x14 });
 bool g_keepInMeleeOn = false;
+// The Ndesu fought on foot (inventory.cpp NdesuOnFootTest; user, 2026-11-20: off the turrets "Chris moves in the area but the camera stays
+// attached to the truck" - the active camera was still the turret's animation-driven uCameraCallback, ctrl+0x2DE0, its request never let
+// go): the normal camera forced as "keep the normal camera in melee" does, the mounted gun's lift ignored; off once player 1 has a parent
+// again (a turret) or the level is left.
+std::atomic<bool> g_forceNormalCamera{ false };
 
 uint32_t HeldItemId(uintptr_t p) {
     uintptr_t held = 0;
@@ -478,7 +493,7 @@ void ActivatePreset(int index) {
 }
 
 void LoadPresets() {
-    for (int i = 0; i < kPresets; ++i) g_presets[i].name = i == 0 ? "Défaut" : "Preset " + std::to_string(i + 1);
+    for (int i = 0; i < kPresets; ++i) g_presets[i].name = i == 0 ? N_("Défaut") : "Preset " + std::to_string(i + 1);
     FILE* file = nullptr;
     int version = 1;
     if (!_wfopen_s(&file, PresetsPath().c_str(), L"rb") && file) {
@@ -515,7 +530,7 @@ void LoadPresets() {
             Entry(1, *f) = PresetEntry{ f->wanted, f->wanted ? f->value : GameValue(*f) };
             any = any || f->wanted;
         }
-        if (any) g_presets[1].name = "Mon réglage";
+        if (any) g_presets[1].name = N_("Mon réglage");
         g_activePreset = any ? 1 : 0;
         SavePresets();
     }
@@ -553,11 +568,20 @@ void UpdatePresets() {
     }
     // The first person keeps the normal camera through the animations' camera too (user, 2026-11-01: the moves and
     // crossings gave the third person back), unless its options give the third person back for them.
-    const bool keep = g_keepInMeleeOn || FirstPersonKeepsNormalCamera();
+    if (g_forceNormalCamera.load(std::memory_order_relaxed)) {
+        const uintptr_t p = actors::InGame() ? actors::Player(0) : 0;
+        uintptr_t parent = 0;
+        if (!p || (mem::Read(p + 0x18, parent) && parent)) {
+            g_forceNormalCamera = false;
+            LOG("camera: the normal camera no longer forced (%s)", p ? "player 1 has a parent again" : "out of the level");
+        }
+    }
+    const bool forced = g_forceNormalCamera.load(std::memory_order_relaxed);
+    const bool keep = g_keepInMeleeOn || FirstPersonKeepsNormalCamera() || forced;
     LogAnimationCameraRequests();
     LogPlayerActionObject();
     TickLentMeleeCamera(keep);
-    const bool lifted = g_mountedGun || g_scopedRifle || g_meleeCameraLent || VolcanoFinishPlaying() || DoorCameraPlaying();
+    const bool lifted = !forced && (g_mountedGun || g_scopedRifle || g_meleeCameraLent || VolcanoFinishPlaying() || DoorCameraPlaying());
     if (keep && g_keepInMelee.IsApplied() == lifted) {
         if (lifted) g_keepInMelee.Restore();
         else g_keepInMelee.Apply();
@@ -577,6 +601,11 @@ void UpdatePresets() {
 }
 
 void DrawCameraPanel() {
+    static i18n::Lang namedIn = i18n::Current();
+    if (namedIn != i18n::Current()) {
+        namedIn = i18n::Current();
+        for (int i = 0; i < kPresets; ++i) RenamePresetAction(i);
+    }
     ImGui::TextDisabled(i18n::Tr("Cinq presets : cocher « Activer ce preset » applique ses réglages et décoche les autres. "
                         "Aucun preset actif = caméra du jeu."));
     // The preset sub-tabs stay in view, each one scrolls below them with the shortcuts (user, 2026-10-23).
@@ -590,8 +619,8 @@ void DrawCameraPanel() {
     };
     if (ImGui::BeginTabBar("presets")) {
         for (int i = 0; i < kPresets; ++i) {
-            const std::string label = g_presets[i].name + (i == g_activePreset ? "  (actif)" : "") + "###preset" +
-                                      std::to_string(i);
+            const std::string label = i18n::Tr(g_presets[i].name) + (i == g_activePreset ? i18n::Tr("  (actif)") : "") +
+                                      "###preset" + std::to_string(i);
             if (!ImGui::BeginTabItem(label.c_str())) continue;
             ImGui::BeginChild("##scroll", ImVec2(0, 0), ImGuiChildFlags_None);
             ImGui::PushID(i);
@@ -626,7 +655,7 @@ void DrawCameraPanel() {
                     if (choice) {
                         ImGui::AlignTextToFramePadding();
                         ImGui::TextUnformatted(i18n::Tr(f->name.c_str()));
-                    } else if (ImGui::Checkbox(f->name.c_str(), &entry.on)) {
+                    } else if (ImGui::Checkbox(i18n::Tr(f->name.c_str()), &entry.on)) {
                         MarkPresetsDirty();
                         if (active) ApplyEntry(*f, entry);
                     }
@@ -689,9 +718,9 @@ bool CameraBlocksReady() { return CameraOwner() != 0; }
 // chain above still points there; right after the load it leads to another object. Writing the sliders'
 // values there corrupted the game (d3d9 reading 0xC3000000 = -128.0, a write through 0xC3828000 = -261.0:
 // the user's distance sliders, 2026-10-13).
-uintptr_t CameraBlock(int slot) {  // slot 0..5 = +0x2A4 .. +0x2B8
+uintptr_t CameraBlock(int slot, int viewport) {  // slot 0..5 = +0x2A4 .. +0x2B8
     if (!LevelSettled()) return 0;
-    uintptr_t owner = CameraOwner(), block = 0;
+    uintptr_t owner = CameraOwner(viewport), block = 0;
     if (!owner || !mem::Read(owner + 0x2A4 + 4 * slot, block) || !LooksLikeCameraBlock(block)) return 0;
     return block;
 }
@@ -702,12 +731,36 @@ uintptr_t CameraBlock(int slot) {  // slot 0..5 = +0x2A4 .. +0x2B8
 // A parameter block (or setup copy) is still valid: level settled and the memory still looks like camera values.
 bool IsCameraParams(uintptr_t block) { return LevelSettled() && LooksLikeCameraBlock(block); }
 
-uintptr_t CameraOverride(int k) {  // k 0..5
+uintptr_t CameraOverride(int k, int viewport) {  // k 0..5
     static const uintptr_t offsets[6] = { 0x2C0, 0x2F0, 0x320, 0x350, 0x380, 0x3B0 };
     if (k < 0 || k >= 6 || !LevelSettled()) return 0;
-    uintptr_t owner = CameraOwner();
+    uintptr_t owner = CameraOwner(viewport);
     if (!owner || !LooksLikeCameraBlock(owner + offsets[k])) return 0;
     return owner + offsets[k];
+}
+
+// The local co-op split screen: viewport v's rectangle in display pixels (sCamera's viewport +0x14 left, +0x18 top, +0x1C right, +0x20
+// bottom, render pixels; read live 2026-11-20 at 2560x1600: (0, 0)-(2560, 800) for player 1, (0, 800)-(2560, 1600) for player 2). False out
+// of it (no person playing player 2 here, or the two rectangles not two parts of the screen).
+bool SplitViewport(int v, float& x, float& y, float& w, float& h) {
+    uintptr_t a = 0;
+    if (v < 0 || v > 1 || !actors::InGame() || !Player2Local() || !actors::Player(1) ||
+        !mem::Read(reinterpret_cast<uintptr_t>(mem::Rva(0xE3457C)), a) || !a)
+        return false;
+    int32_t r[2][4]{};
+    for (int k = 0; k < 2; ++k)
+        if (!mem::SafeRead(reinterpret_cast<void*>(a + 0x30 + 0x5E0 * k + 0x14), r[k], sizeof(r[k])) || r[k][2] <= r[k][0] ||
+            r[k][3] <= r[k][1])
+            return false;
+    if (std::memcmp(r[0], r[1], sizeof(r[0])) == 0) return false;
+    const float width = static_cast<float>(std::max(r[0][2], r[1][2])), height = static_cast<float>(std::max(r[0][3], r[1][3]));
+    if (width < 64.0f || height < 64.0f) return false;
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    x = static_cast<float>(r[v][0]) / width * display.x;
+    y = static_cast<float>(r[v][1]) / height * display.y;
+    w = static_cast<float>(r[v][2] - r[v][0]) / width * display.x;
+    h = static_cast<float>(r[v][3] - r[v][1]) / height * display.y;
+    return true;
 }
 
 // movement.cpp: the RE6 locomotion keeps the camera free through melee moves only over the normal camera.
@@ -1619,7 +1672,9 @@ bool ApplyIronSight(uintptr_t p, float at[3], const float dir[3], float upward[3
     float front[3], barrel[3], top[3], weaponLength = 0.0f;  // top: the weapon's up axis, unused (see the roll)
     bool stocked = false;
     const bool sights = SightLine(p, front, barrel, top, weaponLength, &stocked);
-    const bool aiming = wanted && sights && Aims(p, false);
+    // Not in RE9's gun postures (user, 2026-11-28: "in the first person the camera is too near the gun and goes through it: ignore the iron
+    // sight in the quick shots, the close aim and the leans; it may come back with the normal aim"): the eye back at the head, over 0.15 s.
+    const bool aiming = wanted && sights && Aims(p, false) && !Re9QuickPostureOn();
     const float before = g_ironWeight.load(std::memory_order_relaxed);
     const float weight = sights ? std::clamp(before + (aiming ? dt : -dt) / 0.15f, 0.0f, 1.0f) : 0.0f;
     g_ironWeight.store(weight, std::memory_order_relaxed);
@@ -1910,6 +1965,8 @@ void __cdecl BlenderHook(uintptr_t ctrl) {
 }
 
 void __cdecl CameraCopyHook(uintptr_t ctrl) {
+    TacticalMagazineFrame();  // shell_reload.cpp: the handgun's magazine in Chris's left hand (the joints built)
+    SharpenKnifeFrame();      // wesker_moves.cpp: the knife turned over at the sharpening's end
     // Only the picture's controller's view copy starts its update afresh (see g_firstPersonFinalCtrl).
     if (ctrl == CameraCtrl()) g_firstPersonFinalCtrl = 0;  // set again by AdjustCameraCopy for a first person view
     __try {
@@ -2087,6 +2144,13 @@ bool EnsureCameraCave() {
 }  // namespace
 
 bool FirstPersonOn() { return g_firstPerson.load(std::memory_order_relaxed); }
+
+// inventory.cpp's Ndesu on foot: the normal camera forced (see g_forceNormalCamera); also its HUD hook's "on foot" test.
+bool NormalCameraForced() { return g_forceNormalCamera.load(std::memory_order_relaxed); }
+void ForceNormalCamera(bool on) {
+    g_forceNormalCamera = on;
+    LOG("camera: the normal camera %s", on ? "forced (on foot off a turret)" : "no longer forced");
+}
 
 // The cave is not reached by every camera (user, 2026-11-01: a Majini's neck break execution went to the third person
 // with Chris's head still invisible): once the first person has not been made for kStaleMs while his head moves (not
@@ -2496,6 +2560,10 @@ void TickDoorFirstPerson() {
 }
 }  // namespace
 
+// shell_reload.cpp: the view copy cave (game thread, after the units' joints are built) for its magazine in the left hand - one more
+// user of it while a handgun's tactical reload plays (it is applied only while it has users).
+bool UseCameraCopyCave(bool on) { return UseCameraCave(on); }
+
 bool Player1PadInUse();  // movement.cpp
 void SetPadMouseWay(bool on);                  // movement.cpp: the pad's aim through the game's mouse aim
 void SetMouseLaserWay(bool on);                // movement.cpp: the mouse through the game's pad aim
@@ -2531,9 +2599,40 @@ uint16_t PlayerHeldItem(uintptr_t player);  // knife.cpp
 // wesker_moves.cpp: the camera follows him down, `part` from 0 to 1. A block holds the eye (x, y, z at 0, 1, 2) and the point looked at
 // (at 4, 5, 6): both move by the sliders, the view's direction kept (user, 2026-11-08: pulling only the eye back "raised" the camera
 // instead of moving it back). The normal and the aim cameras, over what they held; 0 gives them back.
+void MoveCameraBlocks(float part, const float (&moved)[3]);  // below
+
+// Each user gives back only its own move (2026-11-22, user: "the camera swings up and down while I am held, it makes me sick": the RE6
+// drop's tick gives the camera back (0) every frame while he is not down, and took the Ndesu grab's raise back one frame in two).
+enum CameraMover { kNoMover, kRe6Drop, kGrabRaise };
+void MoveCameraBlocksFor(CameraMover who, float part, const float (&moved)[3]) {
+    static CameraMover owner = kNoMover;
+    if (part <= 0.0f && owner != who) return;  // not its move to give back
+    if (part > 0.0f && owner != kNoMover && owner != who) {
+        const float none[3] = {};
+        MoveCameraBlocks(0.0f, none);  // the other's given back first
+    }
+    MoveCameraBlocks(part, moved);
+    owner = part > 0.0f ? who : kNoMover;
+}
+
 void SetRe6CameraDrop(float part) {
+    const auto slider = [](const Feature* f) { return f && f->enabled ? f->value : 0.0f; };
+    const float moved[3] = { slider(g_re6CameraWidth), slider(g_re6CameraHeight), -slider(g_re6CameraDepth) };
+    MoveCameraBlocksFor(kRe6Drop, part, moved);
+}
+
+// ndesu_foot.cpp: the camera raised by `cm` (user, 2026-11-22: "the camera must go up during the Ndesu's grab: Chris is out of the picture"
+// - held 7 m up, the camera looks at his feet' place), the RE6 drop's way (eye and point looked at together, weapon changes); 0 gives it
+// back.
+void SetCameraRaise(float cm) {
+    const float moved[3] = { 0.0f, std::max(cm, 0.0f), 0.0f };
+    MoveCameraBlocksFor(kGrabRaise, cm > 0.0f ? 1.0f : 0.0f, moved);
+}
+
+void MoveCameraBlocks(float part, const float (&moved)[3]) {
     static bool active = false;
     static float base[2][6];
+    static float applied[2][6];  // what we last wrote there
     static uintptr_t blocks[2] = { 0, 0 };  // the blocks of when it started: the active camera changes (the knife drawn on the ground: user, 2026-11-08, its
                                             // blocks got this offset and kept it, "the camera fell and comes back up with the pistol")
     static constexpr int kBlocks[2] = { 1, 4 }, kIndices[6] = { 0, 4, 1, 5, 2, 6 };
@@ -2550,7 +2649,7 @@ void SetRe6CameraDrop(float part) {
     const uint16_t heldNow = p1 ? PlayerHeldItem(p1) : 0;
     if (part > 0.0f && active && (p1Action == 0x20 || heldNow != heldAtStart)) {
         LOG("camera: RE6 drop given back for a weapon change (action %X, item %04X -> %04X)", p1Action, heldAtStart, heldNow);
-        SetRe6CameraDrop(0.0f);
+        MoveCameraBlocks(0.0f, moved);
         suspended = true;
         return;
     }
@@ -2560,7 +2659,18 @@ void SetRe6CameraDrop(float part) {
         if (part > 0.0f) LOG("camera: RE6 drop taken again on item %04X", heldNow);
     }
     if (part <= 0.0f && !active) return;
-    if (active && !actors::InGame()) {  // a load: those blocks are gone
+    if (active && !actors::InGame()) {
+        // A load: the blocks OUTLIVE it (user, 2026-11-24: the aim camera +199 cm too high in the Ndesu's fight, still after checkpoint restarts
+        // - read: block 4's height / point looked at 367 / 338 for the game's 168 / 139; the Ndesu's grab had the camera raised when the game
+        // restarted, and this dropped its state without giving it back): ours given back where the fields still hold what we wrote.
+        int restored = 0;
+        for (int b = 0; b < 2; ++b)
+            for (int i = 0; i < 6 && blocks[b]; ++i) {
+                const uintptr_t field = blocks[b] + 4 * kIndices[i];
+                float now = 0.0f;
+                if (mem::Read(field, now) && std::fabs(now - applied[b][i]) < 0.01f && mem::Write(field, base[b][i])) ++restored;
+            }
+        LOG("camera: a load while the camera was moved: %d of its fields given back", restored);
         active = false;
         g_re6CameraActive = false;
         return;
@@ -2577,8 +2687,6 @@ void SetRe6CameraDrop(float part) {
             if (!mem::SafeRead(reinterpret_cast<void*>(copiesOwner + kCopies[k]), copies[k], sizeof(copies[k]))) copiesOwner = 0;
     }
     const float amount = std::max(part, 0.0f);
-    const auto slider = [](const Feature* f) { return f && f->enabled ? f->value : 0.0f; };
-    const float moved[3] = { slider(g_re6CameraWidth), slider(g_re6CameraHeight), -slider(g_re6CameraDepth) };
     for (int b = 0; b < 2; ++b) {
         if (!active) blocks[b] = CameraBlock(kBlocks[b]);
         if (!blocks[b]) continue;
@@ -2590,6 +2698,7 @@ void SetRe6CameraDrop(float part) {
             // beyond that only the eye goes on moving back.
             if (kIndices[i] == 6) value = std::max(value, std::min(base[b][i], kMinLookDepth));
             mem::Write(field, value);
+            applied[b][i] = value;
         }
     }
     if (part <= 0.0f && copiesOwner && copiesOwner == CameraOwner())
@@ -2599,7 +2708,12 @@ void SetRe6CameraDrop(float part) {
 }
 
 void RegisterCameraFeatures() {
-    OnRestore([] { SetRe6CameraDrop(0.0f); });
+    SetHudParts(&SplitViewport);  // features.cpp: the trainer's prompts in each player's part of the local co-op split screen
+    OnRestore([] { SetHudParts(nullptr); });
+    OnRestore([] {
+        SetRe6CameraDrop(0.0f);
+        SetCameraRaise(0.0f);
+    });
     g_re6CameraHeight = &Add({ .id = "camera.re6_ground_height", .name = "Caméra en glissade (RE6) : hauteur",
                              .help = "Monte (+) ou descend (-) la caméra à la troisième personne pendant les esquives et la glissade de RE6 et au sol, sans changer son angle.",
                              .category = "Caméra", .kind = Kind::Toggle, .set = [](bool) { return true; }, .available = Supported,
@@ -2711,7 +2825,16 @@ void RegisterCameraFeatures() {
             // During the slide its camera moves these fields, over the sliders' values (measured 2026-11-08: "Caméra de visée :
             // recul" on, written every frame, kept the depth at -78 whatever the slide's slider said).
             if (g_re6CameraActive && field->index != 9) return;
-            if (uintptr_t block = CameraBlock(field->block)) mem::Write(block + 4 * field->index, self->value);
+            if (uintptr_t block = CameraBlock(field->block)) {
+                // The horizontal ones (shoulder offset 0, aim point 4) on the shoulder the block is on (user, 2026-11-24: "the left-handed
+                // aim does not push the camera enough, mouse and pad" - "Caméra de visée : visée horizontale" at -50 put the aim point
+                // back on the right every frame over "Main inversée"'s flip to +50): the slider's distance, the block's side.
+                float value = self->value, now = 0.0f;
+                if ((field->index == 0 || field->index == 4) && mem::Read(block + 4 * field->index, now) && now != 0.0f && value != 0.0f &&
+                    (now > 0.0f) != (value > 0.0f))
+                    value = -value;
+                mem::Write(block + 4 * field->index, value);
+            }
         };
     }
 
@@ -2979,7 +3102,7 @@ void RegisterCameraFeatures() {
     OnFrame(UpdatePresets);
     OnFrame(TickDoorFirstPerson);
     OnFrame(TickIronSightThird);
-    OnHud(DrawScopeCrosshair);
+    OnHud(HudKind::Crosshair, DrawScopeCrosshair);
     OnHud(ResearchBurst);
     OnFrame(TickFirstPersonTrace);
     AddPanel("Caméra", DrawCameraPanel, { "Caméra", "Presets caméra" }, true);

@@ -60,7 +60,12 @@
 #include <string>
 
 namespace features {
+int MercLoadoutCapacity(uintptr_t record);  // inventory.cpp: an imported character's Mercenaries loadout's magazine (0 none)
+bool Player2Local();  // player.cpp: a person plays player 2 on this computer
+bool IsNewWeapon(uint16_t id);  // new_weapons.cpp
+bool NewWeaponAxes();           // new_weapons.cpp: the shared ids 0x0118 / 0x0128 are RE9's axes
 uint16_t PlayerHeldItem(uintptr_t player);  // knife.cpp
+float PlayerSpeedFactor(int i);             // player.cpp: "Vitesse — Joueur" (1 when off)
 std::string ItemDisplayName(uint16_t id);   // inventory.cpp
 bool EnsureEnemyDamageHook();               // knife.cpp: the power is applied in it
 bool EnsureEnemyOnHitHook();                // knife.cpp: the critical value is set in it
@@ -68,6 +73,7 @@ float Player1TimeSpeed();                   // time_speed.cpp: the time speed pl
 float WorldTimeSpeed();                     // time_speed.cpp
 bool ShellReloadWeapon(uint16_t item);      // shell_reload.cpp: reloaded shell by shell
 bool EnsureReloadStepHook();                // shell_reload.cpp: the reload's fill step hooked
+bool DualDoublesRecord(uintptr_t record);   // dual_pistols.cpp: player 1's dual pistols' record (its magazine doubled)
 
 namespace {
 constexpr uint32_t kFire = 0x1E, kReload = 0x1F;
@@ -77,15 +83,23 @@ constexpr int kSpedLayers = 7;             // fire and reload: layers 0..6
 // all in the weapon table; no global knife power"), then the firearms (the grenade launcher's loaded variants share its
 // sliders; 0x0112 Barry's Samurai Edge, user 2026-10-27).
 constexpr uint16_t kKnives[] = { 0x0101, 0x010E, 0x0123, 0x0124 };
-constexpr uint16_t kWeapons[] = { 0x0101, 0x010E, 0x0123, 0x0124, 0x0102, 0x0110, 0x0111, 0x011E, 0x011F, 0x0129, 0x0112, 0x0103, 0x0113, 0x0109, 0x011D,
+// The rows: the knives, then the other games' melee weapons (new_weapons.cpp: Leon's hatchet 0x0118, HUNK's Mortal Edge 0x0128, RE4
+// Remake's knives 0x012A combat, 0x012B kitchen, 0x0143 boot; their own
+// values, the knives' columns), then the firearms.
+constexpr uint16_t kWeapons[] = { 0x0101, 0x010E, 0x0123, 0x0124, 0x0118, 0x0128, 0x0150, 0x0151, 0x012A, 0x012B, 0x0143, 0x0102, 0x0110, 0x0111, 0x011E, 0x011F, 0x0129, 0x0112, 0x0103, 0x0113, 0x0109, 0x011D,
                                   0x0104, 0x0116, 0x0117, 0x0119, 0x010B, 0x011A, 0x011B, 0x0105, 0x011C, 0x0120, 0x010C,
                                   0x010D, 0x0135, 0x010F, 0x0115, 0x0121 };
 
 // One value per item & 0xFF (`fallback` = the game's), saved in its own file. Every multiplier from x0.05 to x20 (user,
 // 2026-11-04: "everything from 0.05, up to 20 instead of 10"; the critical keeps x0 = never), the shells per push 1 to
 // 20 (a count); the sliders are logarithmic, x1 in their middle.
+// The ids RE9's axes share with RE4 Remake's fighting and primal knives (new_weapons.cpp "Haches de RE9 à la place..."): one row each all
+// the same (user, 2026-11-18: "they may have different stats, applied when the option is ticked"), the knives' rows under the keys 0x0150 /
+// 0x0151 (no weapon of the table there: the game's weapon ids stop below 0x150). The game's item is read on the row of the weapon in use.
+constexpr uint16_t kSharedRows[2][2] = { { 0x0118, 0x0150 }, { 0x0128, 0x0151 } };  // the id (the axe's row), the knife's row
+
 struct Table {
-    std::atomic<float> values[0x40];
+    std::atomic<float> values[0x60];  // by row key & 0xFF (the new weapons' lines up to 0x43, the shared knives' rows 0x50 / 0x51)
     const wchar_t* file;
     float min, max, fallback;
 };
@@ -107,13 +121,30 @@ Table g_knifeStagger[4]{ { {}, L"knife_stagger_head.ini", 0.0f, 1000.0f, 0.0f },
                          { {}, L"knife_stagger_legs.ini", 0.0f, 1000.0f, 0.0f },
                          { {}, L"knife_stagger_body.ini", 0.0f, 1000.0f, 0.0f } };
 Table g_knifePlaga{ {}, L"knife_plaga.ini", 0.0f, 100.0f, 0.0f };
-Table g_knifeResistance{ {}, L"knife_resistance.ini", 10.0f, 500.0f, 100.0f };
-Table g_knifePrice{ {}, L"knife_price.ini", 0.0f, 50000.0f, 0.0f };  // what a sale gives (the game's: 0)
+// The units of a new knife up to 3000, the slider's end (3001) an indestructible knife (user, 2026-11-18: "up to 1000 at base and at least
+// three times that upgraded, so 3000; at the slider's end make that knife indestructible - no durability loss and the game's infinity sign
+// for infinite weapons - even with the knives' durability on"): KnifeInfinite (knife_icon.cpp: no wear, always full, the sign drawn).
+constexpr float kInfiniteUnits = 3001.0f;
+Table g_knifeResistance{ {}, L"knife_resistance.ini", 10.0f, kInfiniteUnits, 100.0f };
+Table g_knifePrice{ {}, L"knife_price.ini", 0.0f, 100000.0f, 0.0f };  // what a sale gives (the game's: 0; user, 2026-11-18: up to 100000)
+// "Double arme" (user, 2026-11-12: "a box per handgun in the weapon table, allowing to duplicate it with the inventory key while
+// aiming"; dual_pistols.cpp): 1 = allowed, for the handguns and magnums.
+Table g_dualAllowed{ {}, L"dual_weapons.ini", 0.0f, 1.0f, 0.0f };
 
 int KnifeRow(uint16_t item) {
     for (int k = 0; k < 4; ++k)
         if (kKnives[k] == item) return k;
-    return -1;
+    for (const auto& shared : kSharedRows)
+        if (shared[1] == item) return 0;
+    return IsNewWeapon(item) ? 0 : -1;  // other games' weapons (new_weapons.cpp): Chris's knife's row for now
+}
+
+// The row of a game item: a shared id's knife row while the option holds the knives there.
+uint16_t RowKey(uint16_t item) {
+    if (!NewWeaponAxes())
+        for (const auto& shared : kSharedRows)
+            if (shared[0] == item) return shared[1];
+    return item;
 }
 
 // A row's value before the user touches it: the game's (x1, 0 %), but the knives' power and units (their options'
@@ -133,11 +164,25 @@ uint16_t SliderItem(uint16_t item) {
     return item;
 }
 
-float Rate(const Table& table, uint16_t item) {
-    item = SliderItem(item);
-    if ((item & 0xFF00) != 0x0100 || (item & 0xFF) >= 0x40) return table.fallback;
-    const float rate = table.values[item & 0xFF].load(std::memory_order_relaxed);
+// A row's value (the table's own key: the menu, the files).
+float RowRate(const Table& table, uint16_t key) {
+    if ((key & 0xFF00) != 0x0100 || (key & 0xFF) >= std::size(table.values)) return table.fallback;
+    const float rate = table.values[key & 0xFF].load(std::memory_order_relaxed);
     return rate >= table.min && rate <= table.max ? rate : table.fallback;
+}
+
+// A game item's value (2026-11-18: the rows from 0x40 were never read - the boot knife's 0x0143 - the bound is the table's now).
+float Rate(const Table& table, uint16_t item) { return RowRate(table, RowKey(SliderItem(item))); }
+
+// The items the dual pistols can duplicate (one-handed guns: the handguns and the magnums).
+bool DualCapable(uint16_t item) {
+    switch (item) {
+    case 0x0102: case 0x0110: case 0x0111: case 0x0112: case 0x011E: case 0x011F: case 0x0129:  // handguns
+    case 0x010B: case 0x011A: case 0x011B:                                                      // magnums
+        return true;
+    default:
+        return false;
+    }
 }
 
 bool InTable(uint16_t item) {
@@ -184,15 +229,18 @@ bool ChamberWeapon(uint16_t item) {
     }
 }
 
-// 1 when the record holds a round of a chambered weapon (its reload may give one more), else 0.
+// 1 when the record holds a round of a chambered weapon (its reload may give one more), else 0. Two guns (dual_pistols.cpp; user,
+// 2026-11-13: "the +1 in the chamber becomes +2 with the dual weapons"): a round in each, 2 with two rounds left.
 int ChamberBonus(uintptr_t record) {
     uint32_t item = 0;
     int32_t count = 0;
     if (!g_chamberOn.load(std::memory_order_relaxed) || !record || !PlayerRecord(record) || !mem::Read(record + 4, item) ||
         !ChamberWeapon(static_cast<uint16_t>(item)) || !mem::Read(record + 8, count))
         return 0;
+    if (DualDoublesRecord(record)) return count >= 2 ? 2 : count >= 1 ? 1 : 0;
     return count >= 1 ? 1 : 0;
 }
+std::atomic<int> g_chamberExtra{ 1 };  // the rounds g_chamberRecord's fill adds (ChamberFillBegin)
 
 int ScaledCapacity(uintptr_t record, int game) {
     if (!g_capacityOn.load(std::memory_order_relaxed) || game <= 0) return game;
@@ -212,8 +260,12 @@ int RecordCapacity(uintptr_t record, int getter) {
 }
 
 int __fastcall HookCapacity(void* manager, void* edx, uintptr_t record) {
-    int capacity = ScaledCapacity(record, g_capacityGame(manager, edx, record));
-    if (record && record == g_chamberRecord.load(std::memory_order_relaxed)) capacity += 1;
+    // An imported character's Mercenaries loadout (user, 2026-12-01: "the rounds I set for each weapon will be its max - Chris RE
+    // Engine with a 93R of 17 rounds: 17 its capacity"): its magazine, whatever the game's and the weapon table's.
+    const int merc = MercLoadoutCapacity(record);
+    int capacity = merc > 0 ? merc : ScaledCapacity(record, g_capacityGame(manager, edx, record));
+    if (record && DualDoublesRecord(record)) capacity *= 2;  // two guns: one shared magazine, doubled (user's choice)
+    if (record && record == g_chamberRecord.load(std::memory_order_relaxed)) capacity += g_chamberExtra.load(std::memory_order_relaxed);
     if (record && record == g_capRecord.load(std::memory_order_relaxed))  // a shell reload's push: up to its cap, past the table's
         return std::min(std::max(capacity, RecordCapacity(record, capacity)), g_capValue.load(std::memory_order_relaxed));
     return capacity;
@@ -228,7 +280,7 @@ CanReloadFn g_canReloadGame = nullptr;
 
 bool __fastcall HookCanReload(void* manager, void* edx, uintptr_t record) {
     int32_t max = 0;
-    if ((!g_capacityOn.load(std::memory_order_relaxed) && !g_chamberOn.load(std::memory_order_relaxed)) ||
+    if ((!g_capacityOn.load(std::memory_order_relaxed) && !g_chamberOn.load(std::memory_order_relaxed) && !DualDoublesRecord(record)) ||
         !PlayerRecord(record) || !mem::Read(record + 0xC, max) || max <= 0)
         return g_canReloadGame(manager, edx, record);
     const int bigger = HookCapacity(manager, edx, record) + ChamberBonus(record);
@@ -343,7 +395,9 @@ namespace {
 // magazine (count - 1, the capacity: user, "it must stay at 300 and write +1"), and the overlay draws "+1".
 using GaugesFn = void(__fastcall*)(void* cockpit, void* edx, uintptr_t arg);
 GaugesFn g_gaugesGame = nullptr;
-std::atomic<DWORD> g_chamberShownTick[2] = {};  // the HUD showed player 1's / the partner's extra round then (the "+1")
+// [whose HUD: player 1's, player 2's in the local co-op split screen][whose count: player 1 / player 2]
+std::atomic<DWORD> g_chamberShownTick[2][2] = {};  // that HUD showed that player's extra round then (the "+1")
+std::atomic<int> g_chamberShownExtra[2][2] = { { 1, 1 }, { 1, 1 } };  // how many ("+1", two guns "+2")
 
 // The record the HUD shows (VA 0x9EDC1C: cItemManager VA 0xC4B700(0xE), the equipped weapon - 0xF when that one's
 // +0x18 is 9), not the unit in hand (user, 2026-11-04: "aiming the knife, 10 +1 becomes 11": the knife in hand).
@@ -363,25 +417,31 @@ uintptr_t ShownRecordOf(uintptr_t p) {
 
 // The partner's gauge too (user, 2026-11-06: "Sheva's VZ61 at 301 on the HUD instead of 300 +1"): player 1's cockpit
 // (its +0x1A0 player 1) has the partner's block at +0x140 (its player +0x1A4; read live: VZ61 0x103, count, 300). The
-// partner's own cockpit (+0x1A0 the partner, its block frozen in solo) is left alone.
+// partner's own cockpit (+0x1A0 the partner, its block frozen in solo) is left alone - but for a person playing player 2 on this computer
+// (user, 2026-11-20: Sheva's screen showed Chris's "11" with the "+1" beside it): its own HUD, both blocks.
 void __fastcall HookGauges(void* cockpit, void* edx, uintptr_t arg) {
     g_gaugesGame(cockpit, edx, arg);
     if (!g_chamberOn.load(std::memory_order_relaxed)) return;
     const uintptr_t c = reinterpret_cast<uintptr_t>(cockpit);
     uintptr_t own = 0;
-    if (!mem::Read(c + 0x1A0, own) || !own || own != actors::Player(0)) return;
+    if (!mem::Read(c + 0x1A0, own) || !own) return;
+    const int owner = own == actors::Player(0) ? 0 : own == actors::Player(1) && Player2Local() ? 1 : -1;
+    if (owner < 0) return;
     for (int k = 0; k < 2; ++k) {
+        const int index = owner == 0 ? k : 1 - k;  // the block's player
         uintptr_t player = 0;
-        if (!mem::Read(c + 0x1A0 + 4 * k, player) || !player || player != actors::Player(k)) continue;
+        if (!mem::Read(c + 0x1A0 + 4 * k, player) || !player || player != actors::Player(index)) continue;
         const uintptr_t block = c + 0xEC + 0x54 * k, record = ShownRecordOf(player);
         int32_t count = 0, capacity = 0;
-        if (!record || !ChamberBonus(record) || !mem::Read(block + 0x28, count) || !mem::Read(block + 0x2C, capacity) ||
-            capacity <= 0 || count <= capacity)
+        const int bonus = record ? ChamberBonus(record) : 0;
+        if (!bonus || !mem::Read(block + 0x28, count) || !mem::Read(block + 0x2C, capacity) || capacity <= 0 || count <= capacity)
             continue;
-        mem::Write<int32_t>(block + 0x28, count - 1);
-        mem::Write<int32_t>(block + 0x1C, count - 1);
+        const int extra = std::min(count - capacity, bonus);
+        mem::Write<int32_t>(block + 0x28, count - extra);
+        mem::Write<int32_t>(block + 0x1C, count - extra);
+        g_chamberShownExtra[owner][index] = extra;
         const DWORD now = GetTickCount();
-        g_chamberShownTick[k] = now ? now : 1;
+        g_chamberShownTick[owner][index] = now ? now : 1;
     }
 }
 
@@ -398,19 +458,29 @@ bool EnsureGaugesHook() {
 
 // The overlay: player 1's HUD shows his (index 0) or the partner's (1) magazine with its extra chambered round (updated
 // in the last 200 ms).
-bool ChamberPlusOneShown(int index) {
-    if (index < 0 || index > 1) return false;
-    const DWORD tick = g_chamberShownTick[index].load(std::memory_order_relaxed);
+bool ChamberPlusOneShownIn(int owner, int index) {
+    if (owner < 0 || owner > 1 || index < 0 || index > 1) return false;
+    const DWORD tick = g_chamberShownTick[owner][index].load(std::memory_order_relaxed);
     return g_chamberOn.load(std::memory_order_relaxed) && tick && GetTickCount() - tick < 200;
 }
+bool ChamberPlusOneShown(int index) { return ChamberPlusOneShownIn(0, index); }
 
 // shell_reload.cpp's reload step hook, around the game's fill of player p's held record: its chambered round.
 bool ChamberFillBegin(uintptr_t record) {
-    if (!ChamberBonus(record)) return false;
+    const int bonus = ChamberBonus(record);
+    if (!bonus) return false;
+    g_chamberExtra = bonus;
     g_chamberRecord = record;
     return true;
 }
+// knife_icon.cpp: how many extra rounds player 1's (0) / the partner's (1) HUD count shows beside it (1, or 2 with two guns).
+int ChamberExtraShownIn(int owner, int index) {
+    return owner >= 0 && owner <= 1 && index >= 0 && index <= 1 ? g_chamberShownExtra[owner][index].load(std::memory_order_relaxed) : 1;
+}
+int ChamberExtraShown(int index) { return ChamberExtraShownIn(0, index); }
 void ChamberFillEnd() { g_chamberRecord = 0; }
+// shell_reload.cpp's tactical reloads: the option on.
+bool ChamberOptionOn() { return g_chamberOn.load(std::memory_order_relaxed); }
 
 // shell_reload.cpp: the capacity getter hooked, and a record's capacity read as at most `cap` (record 0: none).
 bool EnsureMagazineCapHook() { return EnsureCapacityHook(); }
@@ -447,7 +517,8 @@ void RestoreLayers(LayerSpeeds& l, bool alive) {
     l.unit = 0;
 }
 
-void SpeedLayers(LayerSpeeds& l, uintptr_t unit, float rate) {
+// `stale`: a value a trainer option left on layer 0 (the player speed's), not the game's: its base is 1 then.
+void SpeedLayers(LayerSpeeds& l, uintptr_t unit, float rate, float stale = -1.0f) {
     if (l.unit != unit) {
         l.unit = unit;
         for (int k = 0; k < kSpedLayers; ++k) l.written[k] = -1.0f;  // nothing written yet: every value is the game's
@@ -456,8 +527,12 @@ void SpeedLayers(LayerSpeeds& l, uintptr_t unit, float rate) {
         float speed = 0;
         if (!mem::Read(LayerSpeed(unit, k), speed)) continue;
         if (speed != l.written[k]) {  // a new motion: the game's own speed
-            if (speed < 0.0f || speed > 3.0f) continue;
-            l.base[k] = speed;
+            if (k == 0 && stale > 0.0f && std::fabs(speed - stale) < 0.001f && std::fabs(stale - 1.0f) > 0.001f) {
+                l.base[k] = 1.0f;  // the player speed's own value (up to x10), not the game's
+            } else {
+                if (speed < 0.0f || speed > 3.0f) continue;
+                l.base[k] = speed;
+            }
         }
         l.written[k] = l.base[k] * rate;
         mem::Write(LayerSpeed(unit, k), l.written[k]);
@@ -482,19 +557,20 @@ void RestoreReloadSpeed() {
 
 // While player i is in `action` with a held weapon whose slider is not x1: his layers and the weapon's at its pace.
 // `weaponAction`: another action that counts only with a weapon of the table in hand (the knife aim's shot, below).
-void TickActionSpeed(ActionSpeeds& a, const Table& table, uint32_t action, int i, uint32_t weaponAction = 0xFFFFFFFF) {
+// `tableOn`: the table's own option on (else its sliders count as x1: only the player's speed).
+void TickActionSpeed(ActionSpeeds& a, const Table& table, uint32_t action, int i, uint32_t weaponAction = 0xFFFFFFFF, bool tableOn = true) {
     const uintptr_t p = actors::InGame() ? actors::Player(i) : 0;
     uint32_t now = 0;
     uintptr_t held = 0;
     const uint16_t item = p ? PlayerHeldItem(p) : 0;
-    const float rate = p && mem::Read(p + 0x10E0, now) && (now == action || (now == weaponAction && InTable(item)))
-                           ? Rate(table, item)
-                           : 1.0f;
+    const bool in = p && mem::Read(p + 0x10E0, now) && (now == action || (now == weaponAction && InTable(item)));
+    const float player = PlayerSpeedFactor(i);  // "Vitesse — Joueur": every layer at its pace here (its own tick leaves them)
+    const float rate = in ? (tableOn ? Rate(table, item) : 1.0f) * (now == action ? player : 1.0f) : 1.0f;
     if (std::fabs(rate - 1.0f) < 0.001f) {
         RestoreActionSpeeds(a, i);
         return;
     }
-    SpeedLayers(a.player, p, rate);
+    SpeedLayers(a.player, p, rate, player);
     if (mem::Read(p + 0x2634, held) && held) {
         uintptr_t parent = 0;
         if (a.weapon.unit && a.weapon.unit != held) RestoreLayers(a.weapon, false);  // another weapon now
@@ -515,6 +591,21 @@ void TickFire() {
 void TickReload() {
     for (int i = 0; i < 2; ++i) TickActionSpeed(g_reloadSpeed[i], g_reload, kReload, i);
 }
+}  // namespace
+
+// player.cpp's "Vitesse — Joueur" tick: the fire / reload layers (the player's 0-6, the held weapon's) at the player's speed when the
+// table's own options are off (on, their ticks include it); its option off: the layers given back.
+void PlayerSpeedLayersTick() {
+    for (int i = 0; i < 2; ++i) {
+        if (!g_fireOn) TickActionSpeed(g_fireSpeed[i], g_fire, kFire, i, kKnifeAttack, false);
+        if (!g_reloadOn) TickActionSpeed(g_reloadSpeed[i], g_reload, kReload, i, 0xFFFFFFFF, false);
+    }
+}
+void PlayerSpeedLayersOff() {
+    if (!g_fireOn) RestoreFireSpeed();
+    if (!g_reloadOn) RestoreReloadSpeed();
+}
+namespace {
 
 std::wstring TablePath(const Table& table) { return logx::DataDir() + L"\\" + table.file; }
 
@@ -522,7 +613,7 @@ void Save(const Table& table) {
     FILE* file = nullptr;
     if (_wfopen_s(&file, TablePath(table).c_str(), L"w") || !file) return;
     for (uint16_t item : kWeapons)
-        if (const float rate = Rate(table, item); rate != DefaultRate(table, item)) std::fprintf(file, "%04X=%.2f\n", item, rate);
+        if (const float rate = RowRate(table, item); rate != DefaultRate(table, item)) std::fprintf(file, "%04X=%.2f\n", item, rate);
     std::fclose(file);
 }
 
@@ -534,7 +625,7 @@ void Load(Table& table) {
     unsigned item = 0;
     float rate = 1.0f;
     while (fscanf_s(file, "%x=%f\n", &item, &rate) == 2)
-        if ((item & 0xFF00) == 0x0100 && (item & 0xFF) < 0x40 && rate >= table.min && rate <= table.max)
+        if ((item & 0xFF00) == 0x0100 && (item & 0xFF) < std::size(table.values) && rate >= table.min && rate <= table.max)
             table.values[item & 0xFF].store(rate, std::memory_order_relaxed);
     std::fclose(file);
 }
@@ -542,7 +633,7 @@ void Load(Table& table) {
 Table* const kAllTables[] = { &g_fire,           &g_reload,         &g_power,          &g_critical,
                               &g_capacity,       &g_shells,         &g_knifeCritical,  &g_knifeRange,
                               &g_knifeStagger[0], &g_knifeStagger[1], &g_knifeStagger[2], &g_knifeStagger[3],
-                              &g_knifePlaga,     &g_knifeResistance, &g_knifePrice };
+                              &g_knifePlaga,     &g_knifeResistance, &g_knifePrice,      &g_dualAllowed };
 
 // An option of settings.ini as it was ([enabled] "id=1", [values] "id=value"): the knife options of the Couteau tab
 // moved into the table (2026-11-05) give their values once.
@@ -627,7 +718,7 @@ void MoveKnifeOptions() {
 
 // A slider of `table` for `item`, saved once the edit is over; logarithmic with x1 / 100 % in its middle part.
 void SliderCell(Table& table, uint16_t item, const char* id, float width, const char* format, bool logarithmic) {
-    float rate = Rate(table, item);
+    float rate = RowRate(table, item);
     ImGui::SetNextItemWidth(width);
     if (widgets::SliderFloat(id, &rate, table.min, table.max, format, logarithmic ? ImGuiSliderFlags_Logarithmic : 0))
         table.values[item & 0xFF].store(rate, std::memory_order_relaxed);
@@ -636,10 +727,10 @@ void SliderCell(Table& table, uint16_t item, const char* id, float width, const 
 
 const char* KnifeRowName(int k) {
     switch (k) {
-    case 0: return i18n::Tr("Couteau de Chris");
-    case 1: return i18n::Tr("Couteau de Sheva");
-    case 2: return i18n::Tr("Couteau de Chris (variante)");
-    default: return i18n::Tr("Couteau de Sheva (variante)");
+    case 0: return i18n::Tr("Machette (Chris)");
+    case 1: return i18n::Tr("Couteau (Sheva)");
+    case 2: return i18n::Tr("Couteau BSAA (Chris)");
+    default: return i18n::Tr("Poignard (Sheva)");
     }
 }
 
@@ -651,15 +742,15 @@ void DrawRateTable() {
         for (Table* table : kAllTables) {
             for (std::atomic<float>& rate : table->values) rate.store(table->fallback, std::memory_order_relaxed);
             if (table == &g_knifeResistance)  // a knife's units stay its own (the game has none)
-                for (uint16_t item : kKnives)
-                    table->values[item & 0xFF].store(DefaultRate(*table, item), std::memory_order_relaxed);
+                for (uint16_t item : kWeapons)
+                    if (KnifeRow(item) >= 0) table->values[item & 0xFF].store(DefaultRate(*table, item), std::memory_order_relaxed);
             Save(*table);
         }
     }
-    static const char* const kColumns[] = { "Cadence",           "Rechargement",       "Puissance",          "Coup critique",
+    static const char* const kColumns[] = /* i18n */ { "Cadence",           "Rechargement",       "Puissance",          "Coup critique",
                                             "Munitions",         "Cartouches par geste", "Portée",           "Vacillement tête",
                                             "Vacillement bras",  "Vacillement jambes", "Vacillement corps",  "Parasite",
-                                            "Résistance",        "Prix de vente" };
+                                            "Résistance",        "Prix de vente",      "Double arme" };
     if (ImGui::BeginTable("fire_rate", 1 + static_cast<int>(std::size(kColumns)),
                           ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders | ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX |
                               ImGuiTableFlags_SizingFixedFit,
@@ -674,7 +765,15 @@ void DrawRateTable() {
             ImGui::PushID(item);
             ImGui::TableNextRow();
             ImGui::TableSetColumnIndex(0);
-            ImGui::TextUnformatted(knife >= 0 ? KnifeRowName(knife) : ItemDisplayName(item).c_str());
+            // The shared ids' rows by their own weapon (the inventory names the one in use).
+            const char* shared = item == 0x0118   ? "Hachette de Leon (RE9)"
+                                 : item == 0x0128 ? "Mortal Edge (HUNK, RE9)"
+                                 : item == 0x0150 ? "Couteau militaire (RE4 Remake)"
+                                 : item == 0x0151 ? "Couteau de survie (RE4 Remake)"
+                                                  : nullptr;
+            ImGui::TextUnformatted(shared                          ? i18n::Tr(shared)
+                                   : knife >= 0 && !IsNewWeapon(item) ? KnifeRowName(knife)
+                                                                      : i18n::Tr(ItemDisplayName(item)).c_str());
             const auto none = [] { ImGui::TextDisabled("-"); };
             for (int c = 0; c < static_cast<int>(std::size(kColumns)); ++c) {
                 ImGui::TableSetColumnIndex(c + 1);
@@ -693,7 +792,7 @@ void DrawRateTable() {
                         none();
                         break;
                     }
-                    float shells = Rate(g_shells, item);
+                    float shells = RowRate(g_shells, item);
                     ImGui::SetNextItemWidth(width);
                     if (widgets::SliderFloat("##shells", &shells, g_shells.min, g_shells.max, "%.0f"))
                         g_shells.values[item & 0xFF].store(std::floor(shells + 0.5f), std::memory_order_relaxed);
@@ -707,8 +806,24 @@ void DrawRateTable() {
                     break;
                 }
                 case 11: knife < 0 ? none() : SliderCell(g_knifePlaga, item, "##plaga", width, "%.0f %%", false); break;
-                case 12: knife < 0 ? none() : SliderCell(g_knifeResistance, item, "##units", width, "%.0f", true); break;
-                default: knife < 0 ? none() : SliderCell(g_knifePrice, item, "##price", width, "%.0f", true); break;
+                case 12:
+                    if (knife < 0) none();
+                    else SliderCell(g_knifeResistance, item, "##units", width,
+                                    RowRate(g_knifeResistance, item) >= kInfiniteUnits - 0.5f ? "\xE2\x88\x9E" : "%.0f", true);
+                    break;
+                case 13: knife < 0 ? none() : SliderCell(g_knifePrice, item, "##price", width, "%.0f", true); break;
+                default: {
+                    if (!DualCapable(item)) {
+                        none();
+                        break;
+                    }
+                    bool allowed = RowRate(g_dualAllowed, item) >= 0.5f;
+                    if (ImGui::Checkbox("##dual", &allowed)) {
+                        g_dualAllowed.values[item & 0xFF].store(allowed ? 1.0f : 0.0f, std::memory_order_relaxed);
+                        Save(g_dualAllowed);
+                    }
+                    break;
+                }
                 }
             }
             ImGui::PopID();
@@ -728,6 +843,11 @@ void DrawRateTable() {
                         "« Résistance » : ses unités neuf avec « Durabilité du couteau » (onglet Couteau). « Prix de "
                         "vente » : ce que sa vente rapporte dans l'Organiser (rouvrir l'Organiser pour le voir changer). "
                         "Portée, vacillement, parasite, résistance et prix agissent sans option à cocher."));
+    ImGui::TextDisabled(i18n::Tr("« Double arme » (pistolets et magnums) : en visant avec cette arme, la touche de l'inventaire "
+                        "dégaine la même arme dans l'autre main - la visée, les tirs (une arme puis l'autre, chacune sa flamme), le "
+                        "rechargement et les tirs rapides à deux pistolets de RE6 ; chaque arme garde ses balles, le compteur affiche "
+                        "leur somme et un rechargement les partage. La touche de l'inventaire en visant range la deuxième arme, qui "
+                        "garde ses balles pour la prochaine fois."));
 }
 
 // The weapon table in a tab of its own with the options of its columns (user, 2026-11-05: "out of Munitions, its own tab
@@ -743,6 +863,18 @@ void RestoreSpeeds() {
     RestoreReloadSpeed();
 }
 }  // namespace
+
+// dual_pistols.cpp: the rounds a players' record may hold in its chamber(s) now (0, 1, 2 with two guns; "Balle dans la chambre").
+int ChamberRoundsAllowed(uintptr_t record) { return ChamberBonus(record); }
+
+// dual_pistols.cpp: the weapon table's "Double arme" box of this item.
+bool DualWeaponAllowed(uint16_t item) { return DualCapable(item) && Rate(g_dualAllowed, item) >= 0.5f; }
+// dual_pistols.cpp: any weapon's box ticked (its motions and hooks made ready in advance).
+bool AnyDualWeaponAllowed() {
+    for (uint16_t item : kWeapons)
+        if (DualWeaponAllowed(item)) return true;
+    return false;
+}
 
 // knife.cpp: a player's power and critical multipliers for the weapon in hand (1 = the game's, also with their options
 // off).
@@ -765,9 +897,10 @@ float KnifeStaggerChance(uint16_t item, int region) {
 }
 float KnifePlagaChance(uint16_t item) { return KnifeRow(item) >= 0 ? Rate(g_knifePlaga, item) : 0.0f; }
 float KnifeResistance(uint16_t item) { return KnifeRow(item) >= 0 ? Rate(g_knifeResistance, item) : g_knifeResistance.fallback; }
+bool KnifeInfinite(uint16_t item) { return KnifeRow(item) >= 0 && Rate(g_knifeResistance, item) >= kInfiniteUnits - 0.5f; }
 bool AnyKnife(const Table& table, float neutral) {
-    for (uint16_t item : kKnives)
-        if (Rate(table, item) != neutral) return true;
+    for (uint16_t item : kWeapons)
+        if (KnifeRow(item) >= 0 && RowRate(table, item) != neutral) return true;
     return false;
 }
 bool AnyKnifeStagger() {

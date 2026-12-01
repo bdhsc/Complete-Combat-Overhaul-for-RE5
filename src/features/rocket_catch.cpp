@@ -16,6 +16,7 @@
 #include "common/game.hpp"
 #include "common/log.hpp"
 #include "common/mem.hpp"
+#include "features/settings_rows.hpp"
 
 #include <windows.h>
 
@@ -61,6 +62,7 @@ UpdateFn g_original[kClassCount] = {};
 mem::Patch* g_patch[kClassCount] = {};
 
 std::atomic<bool> g_catchOn{ false };
+std::atomic<bool> g_catchOf[kMaxSettingsRows];  // per character (user, 2026-12-01), player 1's row copied into g_catchOn each frame
 // The game reuses one object for the RPG Majini's rockets (the same address each time): an entry is a new rocket's once
 // the object was not updated for 500 ms or jumped more than 3 m in a frame (back at the launcher; user, 2026-10-25: a
 // rocket lying 2.8 m from Chris when the trainer was reloaded was taken for his own, and with it every rocket after).
@@ -939,18 +941,17 @@ void RegisterRocketCatch() {
             mem::Write<uint8_t>(weapon + 5, flags | 0x08);
         g_weaponHidden = false;
     });
-    Add({ .id = "combat.parry_rocket", .name = "Rattraper les roquettes (parade)",
-          .help = "Quand une roquette ennemie arrive sur Chris et que tu pares au bon moment (parade au couteau ; pas la "
-                  "parade façon RE6) : avec la riposte « Coup de couteau », Chris la renvoie d'un coup de couteau vers son "
-                  "tireur ; avec la garde de Wesker ou une projection (Chris, Josh), il la rattrape comme Wesker (elle n'explose "
-                  "pas, sa flamme s'éteint puis il la jette derrière lui).",
-          .category = "Parade", .kind = Kind::Toggle,
-          .set = [](bool on) {
-              if (on && (!EnsureRocketHooks() || !EnsureAttachedMatrixHook() || !EnsurePlayerRequestHook())) return false;
-              if (on && actors::InGame()) PrepareWeskerMoves();
-              g_catchOn = on;
-              return true;
-          },
-          .available = [] { return game::IsSupported(); } });
+    AddPerCharacterToggle("combat.parry_rocket_", "Rattraper les roquettes (parade)",
+                          "Quand une roquette ennemie arrive sur Chris et que tu pares au bon moment (parade au couteau ; pas la "
+                          "parade façon RE6) : avec la riposte « Coup de couteau », Chris la renvoie d'un coup de couteau vers son "
+                          "tireur ; avec la garde de Wesker ou une projection (Chris, Josh), il la rattrape comme Wesker (elle n'explose "
+                          "pas, sa flamme s'éteint puis il la jette derrière lui).",
+                          "Parade par personnage", "combat.parry_rocket", false, [](int c, bool on) {
+                              if (on && (!EnsureRocketHooks() || !EnsureAttachedMatrixHook() || !EnsurePlayerRequestHook())) return false;
+                              if (on && actors::InGame()) PrepareWeskerMoves();
+                              g_catchOf[c] = on;
+                              return true;
+                          });
+    OnFrame([] { g_catchOn = g_catchOf[std::clamp(Player1SettingsRow(), 0, kMaxSettingsRows - 1)].load(std::memory_order_relaxed); });
 }
 }  // namespace features

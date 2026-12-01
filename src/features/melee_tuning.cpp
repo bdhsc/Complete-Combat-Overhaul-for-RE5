@@ -35,6 +35,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <mutex>
@@ -43,6 +44,7 @@
 #include <vector>
 
 namespace features {
+void RequestEscapeThrow(uintptr_t enemy);  // wesker_moves.cpp
 bool EnsureEnemyDamageHook();  // knife.cpp
 bool EnsureEnemyOnHitHook();   // knife.cpp
 bool EnsureEnemyReactionHook();  // knife.cpp: the Majini reaction function
@@ -50,13 +52,18 @@ bool EnsureEnemyActionSetupHook();  // knife.cpp: the flinch's draw at its setup
 bool EnsurePlayerDamageHook();      // player.cpp: the actors' SubHealth (the back escape's damage)
 bool EnsurePadQueryHooks();         // quick_knife.cpp: its game thread tick (the head blows)
 bool BetaBackThrowOn();             // beta_anims.cpp: the back escape is the beta throw
+bool KnifeGrabEscapeRecent();       // licker.cpp: "Désaisie au couteau" plays its own move then
+bool Re4rBackEscapeOn();            // wesker_moves.cpp: "Désaisie de dos façon RE4 Remake" plays its own move then
 bool IsMajiniEnemy(uintptr_t enemy);                // parry.cpp: a Majini (cEm10 actions)
 uintptr_t WeskerThrownUnit();                       // wesker_moves.cpp: the enemy the trainer holds in step (throws, pairs)
+bool EnsureEnemyActionHook();                        // action_log.cpp: the units' request core
 const char* UnitClassName(uintptr_t object);        // parry.cpp: its DTI class name
 // swaps.cpp
 std::string TuningIdOf(const std::string& featureId);           // a Général standard move: the played character's
 std::string Player1NativeMoveId(uintptr_t p, uint32_t action);  // the free melee move player 1's action plays
 std::string Player1MovesetName();                               // the played character's moves (Chris...)
+bool SwapMoveEntry(const std::string& featureId, std::string& name, int& group, int& rank, bool& hidden);  // its swap name
+int SwapMoveGroup(const std::string& name);                     // a "Character Game Move" name's group
 // wesker_moves.cpp
 bool ReactToMeleeHit(uintptr_t p, uintptr_t enemy, int reaction, bool ownDeath);
 bool KillLeavesOne(uintptr_t enemy);              // Wesker, Jill: 1 health left, as the neck break
@@ -84,7 +91,8 @@ MoveTuning DefaultTuningOf(const std::string& id) {
 
 bool SameTuning(const MoveTuning& a, const MoveTuning& b) {
     return a.reaction == b.reaction && a.damage == b.damage && a.critical == b.critical && a.kill == b.kill &&
-           a.backupId == b.backupId && a.followTurns == b.followTurns;
+           a.backupId == b.backupId && a.followTurns == b.followTurns && a.cost == b.cost &&
+           a.noInvincibleFree == b.noInvincibleFree && a.noInvincibleNative == b.noInvincibleNative;
 }
 
 // Kept in the file when it differs from the move's defaults.
@@ -102,7 +110,8 @@ void Save() {
     AcquireSRWLockShared(&g_lock);
     for (const auto& [id, t] : g_tunings)
         file << id << '\t' << t.reaction << '\t' << t.damage << '\t' << t.critical << '\t' << (t.kill ? 1 : 0) << '\t'
-             << t.backupId << '\t' << (t.followTurns ? 1 : 0) << '\n';
+             << t.backupId << '\t' << (t.followTurns ? 1 : 0) << '\t' << t.cost << '\t' << (t.noInvincibleFree ? 1 : 0) << '\t'
+             << (t.noInvincibleNative ? 1 : 0) << '\n';
     ReleaseSRWLockShared(&g_lock);
 }
 
@@ -121,10 +130,24 @@ void Load() {
         if (in.fail()) continue;
         in.get();
         std::getline(in, backupId);
-        // The first person's follow after the back-up (a column added 2026-11-05: older lines have none, followed).
+        // The first person's follow after the back-up (a column added 2026-11-05: older lines have none, followed), then the cost (added
+        // 2026-11-12: none, the default).
         if (const size_t tab = backupId.find('\t'); tab != std::string::npos) {
-            t.followTurns = backupId.compare(tab + 1, std::string::npos, "0") != 0;
+            std::string rest = backupId.substr(tab + 1);
             backupId.resize(tab);
+            const size_t tab2 = rest.find('\t');
+            if (tab2 != std::string::npos) {
+                t.cost = std::clamp(static_cast<float>(std::atof(rest.c_str() + tab2 + 1)), -1.0f, 5000.0f);
+                // Then the two "Sans invincibilité" boxes (added 2026-11-12: none, invincible).
+                const size_t tab3 = rest.find('\t', tab2 + 1);
+                if (tab3 != std::string::npos) {
+                    t.noInvincibleFree = rest[tab3 + 1] == '1';
+                    const size_t tab4 = rest.find('\t', tab3 + 1);
+                    if (tab4 != std::string::npos) t.noInvincibleNative = rest[tab4 + 1] == '1';
+                }
+                rest.resize(tab2);
+            }
+            t.followTurns = rest != "0";
         }
         t.reaction = std::clamp(t.reaction, 0, 3);
         t.damage = std::clamp(t.damage, 0.0f, 10.0f);
@@ -249,9 +272,17 @@ bool BackEscapePlaying(uintptr_t p) {
 // counted site).
 mem::Patch g_escapeWait("melee table: player 1 finishes his back escape", 0x828045, { 0x74, 0x77 }, { 0xEB, 0x77 });
 
+// "Projection en se libérant d'une saisie de dos" (user, 2026-11-12: "in place of the beta throw, an option that throws the enemies when
+// you free yourself from a back grab: Chris's throw as a placeholder until we have RE4 Remake's"): the Majini's fall 0x9C asked by the
+// escape (its back hold 0x9B, player 1 in the hold's event) is refused, so the game lets player 1 go at once (his escape update startles
+// him, 0x83, when the Majini is not in 0x9C), then wesker_moves.cpp throws that Majini as soon as he is out of the event (Chris's throw,
+// "Projection de Chris" and its settings of the free melee table).
+std::atomic<bool> g_escapeThrowOn{ false };
+
 bool EscapeReactionWanted() {
     MoveTuning t;
-    return GetMoveTuning(kBackEscapeId, t) && t.reaction != kReactionGame && !BetaBackThrowOn();
+    return GetMoveTuning(kBackEscapeId, t) && t.reaction != kReactionGame && !BetaBackThrowOn() &&
+           !g_escapeThrowOn.load(std::memory_order_relaxed);
 }
 
 bool g_escapeWaitHeld = false;  // render thread: ours (the site is the beta throw's too: its bytes say nothing of ours)
@@ -308,11 +339,12 @@ bool BackupEnemy(uintptr_t enemy) {
 }
 
 // ---- The table.
-const char* const kReactions[] = { "Par défaut", "Projection (coup de poing de Chris)", "Recul (comme un Arm Front)",
-                                   "Sursaut (sans prompt)" };
+const char* const kReactions[] = { N_("Par défaut"), N_("Projection (coup de poing de Chris)"), N_("Recul (comme un Arm Front)"),
+                                   N_("Sursaut (sans prompt)") };
 
 struct Candidate {
     std::string id, label;
+    int group = 0;  // the swap's character group (a separator between characters)
 };
 
 std::string TabOf(const std::string& category) {
@@ -321,22 +353,68 @@ std::string TabOf(const std::string& category) {
     return category.size() > prefix.size() + 1 ? category.substr(prefix.size() + 1) : category;
 }
 
-// Every attack of the free melee (its sub-tabs), for the back-up lists.
+// A free melee row outside the swap's list: "Character Game" from its sub-tab (the swap's convention), the game's characters' RE5.
+std::string WhoGameOf(const std::string& tab) {
+    static const std::pair<const char*, const char*> kTabs[] = {
+        { "Chris", "Chris RE5" },     { "Sheva", "Sheva RE5" },     { "Jill", "Jill RE5" },           { "Wesker", "Wesker RE5" },
+        { "Josh", "Josh RE5" },       { "Barry", "Barry RE5" },     { "Rebecca", "Rebecca RE5" },     { "Excella", "Excella RE5" },
+        { "Leon", "Leon RE4" },       { "Leon Remake", "Leon RE4 Remake" }, { "Ada Remake", "Ada RE4 Remake" },
+        { "Krauser", "Krauser RE4" }, { "Général", "" },
+    };
+    for (const auto& t : kTabs)
+        if (tab == t.first) return t.second;
+    return tab;  // "Chris RE6", "Leon RE9", "HUNK", "RE6"...
+}
+
+// A row's back-up label and order: the melee swap's name for it (user, 2026-12-01: "the same as the melee swap's, with the name game
+// move convention and sorted by character"), else "Character Game Move" from its sub-tab; hidden: the swap hides it (parries, escapes).
+Candidate CandidateOf(const Feature& f, int order, int& rank, bool& hidden) {
+    std::string name;
+    int group = 0;
+    hidden = false;
+    if (SwapMoveEntry(f.id, name, group, rank, hidden)) return { f.id, i18n::Tr(name), group };
+    const std::string who = WhoGameOf(TabOf(f.category));
+    rank = 100000 + order;
+    return { f.id, who.empty() ? i18n::Tr(f.name) : who + " " + i18n::Tr(f.name), SwapMoveGroup(who + " " + f.name) };
+}
+
+// Every attack of the free melee (its sub-tabs), for the back-up lists: sorted as the swap's list (by character, then game).
 std::vector<Candidate> Candidates() {
-    std::vector<Candidate> list;
+    struct Sorted {
+        Candidate c;
+        int rank;
+    };
+    std::vector<Sorted> sorted;
+    int order = 0;
     for (Feature* f : List()) {
         if (f->kind != Kind::Action || f->category.rfind("Mêlée libre", 0) != 0 || CombatMoveKind(f->id) == 0 ||
             f->id == kBackEscapeId)
             continue;
-        list.push_back({ f->id, f->name + "  (" + TabOf(f->category) + ")" });
+        int rank = 0;
+        bool hidden = false;
+        Candidate c = CandidateOf(*f, order++, rank, hidden);
+        if (!hidden) sorted.push_back({ std::move(c), rank });
     }
+    std::stable_sort(sorted.begin(), sorted.end(), [](const Sorted& a, const Sorted& b) {
+        return a.c.group != b.c.group ? a.c.group < b.c.group : a.rank < b.rank;
+    });
+    std::vector<Candidate> list;
+    for (Sorted& s : sorted) list.push_back(std::move(s.c));
     return list;
 }
 
 const char* LabelOf(const std::vector<Candidate>& list, const std::string& id) {
-    if (id.empty()) return "Par défaut";
+    if (id.empty()) return i18n::Tr("Par défaut");
     for (const Candidate& c : list)
         if (c.id == id) return c.label.c_str();
+    // A back-up the list hides (a parry chosen before 2026-12-01): its own label.
+    static std::string label;
+    if (const Feature* f = Find(id)) {
+        int rank = 0;
+        bool hidden = false;
+        label = CandidateOf(*f, 0, rank, hidden).label;
+        return label.c_str();
+    }
     return id.c_str();
 }
 
@@ -356,7 +434,51 @@ bool RollPercent(float percent) {
     return static_cast<float>(s % 10000) / 100.0f < percent;
 }
 
-bool GetMoveTuning(const std::string& id, MoveTuning& out) {
+bool KnifeDurabilityMove(const std::string& id) {
+    return id.rfind("melee.free_leon_r_decap_", 0) == 0 || id.rfind("melee.free_re6_chris_knife_quick_shot", 0) == 0 ||
+           id.rfind("melee.free_re9_axe_", 0) == 0 ||
+           id == "melee.free_re6_common_knife_counter" ||
+           id == "melee.free_re6_common_throat_cut" ||
+           id == "melee.free_re6_ground_attack_knife" || id == "melee.free_leon_r_escape_knife";
+}
+
+bool CounterOrParryMove(const std::string& featureId) {
+    return featureId.find("counter") != std::string::npos || featureId.find("parry") != std::string::npos;
+}
+
+bool MoveVulnerable(const std::string& featureId, bool native) {
+    if (CounterOrParryMove(featureId)) return false;
+    MoveTuning t;
+    if (!GetMoveTuning(featureId, t)) return false;
+    return native ? t.noInvincibleNative : t.noInvincibleFree;
+}
+
+std::string SharedTuningId(const std::string& id);  // below
+float MoveCostOf(const std::string& featureId) {
+    const std::string id = SharedTuningId(TuningIdOf(featureId));
+    AcquireSRWLockShared(&g_lock);
+    const auto it = g_tunings.find(id);
+    const float cost = it != g_tunings.end() ? it->second.cost : DefaultTuningOf(id).cost;
+    ReleaseSRWLockShared(&g_lock);
+    return cost;
+}
+
+// One tuning for several moves (user, 2026-11-19): the knife Ground's eight variants (by the enemy's position) take their one row's.
+std::string SharedTuningId(const std::string& id) {
+    if (id.rfind("melee.free_leon_r_decap_down", 0) == 0 || id.rfind("melee.free_leon_r_decap_up", 0) == 0) return "melee.free_leon_r_decap_ground";
+    // RE9's three axe counters (by the attacking arm, the long weapon's kick): their one row.
+    if (id.rfind("melee.free_re9_axe_parry_", 0) == 0) return "melee.free_re9_axe_parry";
+    // RE9's axe finishers (four groups, three sides each) and escapes (A / B): their group's row (the id less its "_x"); its Grounds: theirs.
+    if ((id.rfind("melee.free_re9_axe_fin_", 0) == 0 || id.rfind("melee.free_re9_axe_escape_", 0) == 0) && id.size() > 2 && id[id.size() - 2] == '_')
+        return id.substr(0, id.size() - 2);
+    if (id.rfind("melee.free_re9_axe_ground_", 0) == 0) return "melee.free_re9_axe_ground";
+    // The kick groups' lines (Leon RE9 / RE4 remake, Ada, Chris's mixes): their own tuning since 2026-12-01 (user: each chosen alone
+    // takes its own stats); drawn by their row, the row's (wesker_moves.cpp ActiveMove::tuning).
+    return id;
+}
+
+bool GetMoveTuning(const std::string& rawId, MoveTuning& out) {
+    const std::string id = SharedTuningId(rawId);
     AcquireSRWLockShared(&g_lock);
     const auto it = g_tunings.find(id);
     const bool found = it != g_tunings.end();
@@ -366,7 +488,8 @@ bool GetMoveTuning(const std::string& id, MoveTuning& out) {
     return found || !out.HitsDefault();
 }
 
-bool MoveFollowsTurns(const std::string& id) {
+bool MoveFollowsTurns(const std::string& rawId) {
+    const std::string id = SharedTuningId(rawId);  // a grouped row's (the knife Grounds, the axe counters)
     AcquireSRWLockShared(&g_lock);
     const auto it = g_tunings.find(id);
     const bool follow = it != g_tunings.end() ? it->second.followTurns : DefaultTuningOf(id).followTurns;
@@ -483,6 +606,21 @@ void MeleeEnemySubHealth(uintptr_t enemy, int16_t& amount) {
     LOG("melee table: back escape damage on %08X (its action %X, health %d): %d -> %d", static_cast<unsigned>(enemy), its,
         health, amount, value);
     amount = static_cast<int16_t>(value);
+}
+
+// action_log.cpp's enemy request hook: true = the request is not made.
+bool BackEscapeThrowRefuses(uintptr_t enemy, int action) {
+    if (action != 0x9C || !g_escapeThrowOn.load(std::memory_order_relaxed) || BetaBackThrowOn() || !enemy || KnifeGrabEscapeRecent() ||
+        Re4rBackEscapeOn())
+        return false;
+    const uintptr_t p = actors::InGame() ? actors::Player(0) : 0;
+    uint32_t its = 0, theirs = 0;
+    if (!p || !mem::Read(p + 0x10E0, theirs) || theirs != kEventAction || !mem::Read(enemy + 0x10E0, its) || its != 0x9B ||
+        !IsMajiniEnemy(enemy) || enemy == WeskerThrownUnit())
+        return false;
+    LOG("back escape: Majini %08X's fall refused, thrown once player 1 is out of the hold", static_cast<unsigned>(enemy));
+    RequestEscapeThrow(enemy);
+    return true;
 }
 
 void MeleeEscapeRequest(uintptr_t enemy, int* action) {
@@ -706,7 +844,10 @@ bool MeleeBackupRequest(uintptr_t p, int action) {
 // swaps.cpp's free melee sub-tabs: their attacks as a table.
 // A cell's column: the first person's follow (written 10th) next to the move's name (user, 2026-11-05: at the far right
 // it was out of view, the table scrolls sideways), the others after it in their written order.
-constexpr int Col(int written) { return written == 0 ? 0 : written == 10 ? 1 : written == 11 ? 11 : written + 1; }
+// Written order -> drawn column: the follow box second, then the keys..., the cost, the two invincibility boxes, "Rétablir" last.
+constexpr int Col(int written) {
+    return written == 0 ? 0 : written == 10 ? 1 : written == 11 ? 14 : written == 12 ? 11 : written == 13 ? 12 : written == 14 ? 13 : written + 1;
+}
 
 void DrawMeleeTable(const std::string& category) {
     const float scale = ImGui::GetFontSize() / 13.0f;
@@ -721,7 +862,7 @@ void DrawMeleeTable(const std::string& category) {
     const float rowHeight = ImGui::GetFrameHeightWithSpacing() + 4.0f * scale;
     const float height = std::min(rowHeight * (static_cast<float>(rows.size()) + 1.0f) + ImGui::GetStyle().ScrollbarSize + 8.0f,
                                   560.0f * scale);
-    constexpr int kColumns = 12;
+    constexpr int kColumns = 15;
     if (!ImGui::BeginTable("melee_moves", kColumns,
                            ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders | ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY |
                                ImGuiTableFlags_SizingFixedFit,
@@ -729,9 +870,10 @@ void DrawMeleeTable(const std::string& category) {
         return;
     ImGui::TableSetupScrollFreeze(1, 1);
     // Columns in the order drawn; the cells below are placed by Col (their order as written).
-    const char* const names[kColumns] = { "Coup", "Suivi 1re pers.", "Tenir", "Raccourci", "2e : tenir", "2e raccourci",
-                                          "Réaction", "Dégâts", "Critique", "Tue d'un coup", "Back-up", "" };
-    const char* const tips[kColumns] = {
+    const char* const names[kColumns] = /* i18n */ { "Coup", "Suivi 1re pers.", "Tenir", "Raccourci", "2e : tenir", "2e raccourci",
+                                          "Réaction", "Dégâts", "Critique", "Tue d'un coup", "Back-up", "Coût",
+                                          "Sans invincibilité (libre)", "Sans invincibilité (natif)", "" };
+    const char* const tips[kColumns] = /* i18n */ {
         "Cliquer pour jouer le coup. Ses réglages valent aussi quand le jeu le lance par son prompt ou un échange.",
         "Avec « Première personne : suivre les rotations du corps » (Caméra) : à la première personne, la caméra tourne avec Chris pendant ce coup (le neck break qui le retourne...). Décoché : elle garde sa direction pendant le coup. Coché par défaut.",
         "Touche à maintenir avant le raccourci (facultative).",
@@ -751,8 +893,16 @@ void DrawMeleeTable(const std::string& category) {
         "le parasite n'est pas sorti (bourreau, Majini géant, Gatling, tronçonneuse, licker, Reaper, chien, parasites, "
         "Uroboros, Wesker, Jill, boss...) et le coup choisi ici est joué à la place. « Par défaut » : le coup est joué "
         "sur tout le monde.",
+        "Avec « Endurance » : les points d'endurance que retire ce coup (« par défaut » = le coût des actions du trainer, onglet "
+        "Joueur ; pour un coup du jeu lancé par son prompt avec « Endurance stricte », le coût des prompts du jeu). Les coups au couteau de RE6 (contre au couteau, égorgement, Ground au couteau) et la désaisie au couteau ne "
+        "coûtent pas d'endurance : avec « Durabilité du couteau », c'est l'usure du couteau qu'ils retirent (« par défaut » = son "
+        "curseur de l'onglet Combat > Couteau ; 0 = gratuit).",
+        "Coché : Chris n'est plus invincible pendant ce coup quand il est lancé depuis la mêlée libre (son raccourci, la série de "
+        "RE6, ce bouton) : les coups ennemis et les saisies le touchent. Pas les contres ni les parades, toujours invincibles.",
+        "Coché : Chris n'est plus invincible pendant ce coup quand il est lancé par le jeu (son prompt, ou un échange qui le met "
+        "sur un prompt) : les coups ennemis et les saisies le touchent. Pas les contres ni les parades, toujours invincibles.",
         "Remet les réglages du coup comme dans le jeu (pas ses raccourcis)." };
-    for (int c = 0; c < kColumns; ++c) ImGui::TableSetupColumn(names[c]);
+    for (int c = 0; c < kColumns; ++c) ImGui::TableSetupColumn(i18n::Tr(names[c]));
     ImGui::TableNextRow(ImGuiTableRowFlags_Headers);
     for (int c = 0; c < kColumns; ++c) {
         ImGui::TableSetColumnIndex(c);
@@ -771,16 +921,21 @@ void DrawMeleeTable(const std::string& category) {
 
         ImGui::TableSetColumnIndex(Col(0));
         if (!available) ImGui::BeginDisabled();
-        if (ImGui::Button(f->name.c_str())) Trigger(*f);
+        if (ImGui::Button((i18n::Tr(f->name) + "##" + f->id).c_str())) Trigger(*f);
         if (!available) ImGui::EndDisabled();
-        if (!f->help.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", f->help.c_str());
+        if (!f->help.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", i18n::Tr(f->help.c_str()));
         if (f->id == kBackEscapeId) {  // the frame of the elbow's blow (its recoil / flinch)
             ImGui::SameLine();
             ImGui::SetNextItemWidth(130 * scale);
-            widgets::SliderFloat("##elbow", &f->value, f->valueMin, f->valueMax, "coude : image %.0f");
+            widgets::SliderFloat("##elbow", &f->value, f->valueMin, f->valueMax, i18n::Tr("coude : image %.0f"));
             if (ImGui::IsItemHovered())
+#ifdef RE5TP_PUBLIC
+                ImGui::SetTooltip(i18n::Tr("L'image de l'animation de Chris où le coup de coude touche : le recul ou le sursaut choisi "
+                                  "remplace la chute du Majini à ce moment-là."));
+#else
                 ImGui::SetTooltip(i18n::Tr("L'image de l'animation de Chris où le coup de coude touche : le recul ou le sursaut choisi "
                                   "remplace la chute du Majini à ce moment-là (sans l'animation beta)."));
+#endif
             if (ImGui::IsItemDeactivatedAfterEdit()) settings::SaveFeature(*f);
         }
         for (int c = 0; c < 4; ++c) {
@@ -795,12 +950,14 @@ void DrawMeleeTable(const std::string& category) {
         } else {
             ImGui::TableSetColumnIndex(Col(5));
             ImGui::SetNextItemWidth(140 * scale);  // narrower (user, 2026-11-05: the table fits): the list shows it whole
+            const char* reactions[IM_ARRAYSIZE(kReactions)];  // in the menu's language (user, 2026-11-25: French in English)
+            for (int r = 0; r < IM_ARRAYSIZE(kReactions); ++r) reactions[r] = i18n::Tr(kReactions[r]);
             if (kind == 2) {  // a throw: the throw is its reaction
                 ImGui::BeginDisabled();
                 int none = 0;
-                ImGui::Combo("##reaction", &none, kReactions, 1);
+                ImGui::Combo("##reaction", &none, reactions, 1);
                 ImGui::EndDisabled();
-            } else if (ImGui::Combo("##reaction", &t.reaction, kReactions, IM_ARRAYSIZE(kReactions))) {
+            } else if (ImGui::Combo("##reaction", &t.reaction, reactions, IM_ARRAYSIZE(kReactions))) {
                 save = true;
             }
             ImGui::TableSetColumnIndex(Col(6));
@@ -815,7 +972,7 @@ void DrawMeleeTable(const std::string& category) {
             if (ImGui::IsItemDeactivatedAfterEdit()) save = true;
             ImGui::TableSetColumnIndex(Col(7));
             ImGui::SetNextItemWidth(110 * scale);
-            widgets::SliderFloat("##critical", &t.critical, -1.0f, 100.0f, t.critical < 0.0f ? "du jeu" : "%.0f %%");
+            widgets::SliderFloat("##critical", &t.critical, -1.0f, 100.0f, t.critical < 0.0f ? i18n::Tr("du jeu") : "%.0f %%");
             if (ImGui::IsItemDeactivatedAfterEdit()) save = true;
             ImGui::TableSetColumnIndex(Col(8));
             if (ImGui::Checkbox("##kill", &t.kill)) save = true;
@@ -828,10 +985,13 @@ void DrawMeleeTable(const std::string& category) {
                     t.backupId.clear();
                     save = true;
                 }
+                int group = -1;
                 for (const Candidate& c : candidates) {
                     if (c.id == f->id) continue;
+                    if (group >= 0 && c.group / 8 != group / 8) ImGui::Separator();  // a character's moves together (the swap's way)
+                    group = c.group;
                     const bool selected = c.id == t.backupId;
-                    if (ImGui::Selectable(c.label.c_str(), selected)) {
+                    if (ImGui::Selectable((c.label + "##" + c.id).c_str(), selected)) {
                         t.backupId = c.id;
                         save = true;
                     }
@@ -839,6 +999,30 @@ void DrawMeleeTable(const std::string& category) {
                 }
                 ImGui::EndCombo();
             }
+        }
+        // The trainer's attacks and the game's moves (user, 2026-11-12: "not only the trainer's blows: the native ones too"); the dodges
+        // have their own option.
+        ImGui::TableSetColumnIndex(Col(12));
+        if (kind != 0) {
+            const bool knife = KnifeDurabilityMove(f->id);
+            ImGui::SetNextItemWidth(130 * scale);
+            const char* format = /* i18n */ t.cost < 0.0f ? "par défaut" : knife ? "%.0f u. (couteau)" : "%.0f pts";
+            // The knife's wear up to 1000 (user, 2026-11-12: the knife escape's "0 to 1000, the same for every escape").
+            widgets::SliderFloat("##cost", &t.cost, -1.0f, knife ? 1000.0f : 2000.0f, i18n::Tr(format));
+            if (t.cost > -1.0f && t.cost < 0.0f) t.cost = 0.0f;
+            if (ImGui::IsItemDeactivatedAfterEdit()) save = true;
+        } else {
+            ImGui::TextDisabled("—");
+        }
+        // "Sans invincibilité" (user, 2026-11-12): the blows only - not the dodges, nor the counters and parries.
+        for (int c = 0; c < 2; ++c) {
+            ImGui::TableSetColumnIndex(Col(13 + c));
+            if (kind == 0 || CounterOrParryMove(f->id)) {
+                ImGui::TextDisabled("—");
+                continue;
+            }
+            if (ImGui::Checkbox(c == 0 ? "##vulnerable_free" : "##vulnerable_native", c == 0 ? &t.noInvincibleFree : &t.noInvincibleNative))
+                save = true;
         }
         ImGui::TableSetColumnIndex(Col(10));  // every move, the dodges too (user, 2026-11-05)
         if (ImGui::Checkbox("##follow", &t.followTurns)) save = true;
@@ -848,7 +1032,9 @@ void DrawMeleeTable(const std::string& category) {
             save = true;
         }
         const bool changed = t.reaction != before.reaction || t.damage != before.damage || t.critical != before.critical ||
-                             t.kill != before.kill || t.backupId != before.backupId || t.followTurns != before.followTurns;
+                             t.kill != before.kill || t.backupId != before.backupId || t.followTurns != before.followTurns ||
+                             t.cost != before.cost || t.noInvincibleFree != before.noInvincibleFree ||
+                             t.noInvincibleNative != before.noInvincibleNative;
         if (changed) SetMoveTuning(tid, t);
         if (save) Save();
         ImGui::PopID();
@@ -868,6 +1054,16 @@ void RegisterMeleeTuning() {
           .run = [] { return false; },
           .available = [] { return false; },
           .value = 35, .valueMin = 0, .valueMax = 110, .valueFormat = "%.0f" });
+    Add({ .id = "melee.back_escape_throw", .name = "Projection en se libérant d'une saisie de dos",
+          .help = "Quand Chris se libère d'un Majini qui l'a saisi de dos, il le projette au lieu de lui donner un coup de coude "
+                  "(la projection de Chris, avec ses réglages du tableau de la Mêlée libre).",
+          .category = "Mêlée", .kind = Kind::Toggle,
+          .set = [](bool on) {
+              if (on && !EnsureEnemyActionHook()) return false;
+              g_escapeThrowOn = on;
+              return true;
+          },
+          .available = [] { return game::IsSupported(); } });
     OnFrame(TickHooks);
     OnFrame(TickBackups);
     OnFrame(TickReaction);

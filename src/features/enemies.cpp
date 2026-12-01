@@ -9,10 +9,15 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstring>
+#include <string>
 #include <vector>
 
 namespace features {
+bool EscapeCooldown(uintptr_t enemy);  // wesker_moves.cpp: just out of a knife escape (2.5 s): nothing forced on it
+const char* EnemyActionName(uintptr_t unit, uint32_t action);  // licker.cpp: the class name of a unit's action
+void TickForcedAttacks();                                     // licker.cpp: "Attente des ennemis avant d'attaquer" at 0 %
 bool FinalFightPartnerFree();  // final_fight.cpp: "Ne pas attaquer le joueur 2" stands aside in the final fight
 
 namespace {
@@ -107,6 +112,122 @@ void TickSawSpeed() {
     }
 }
 
+// "Attente des ennemis avant d'attaquer" (user, 2026-11-12: "facing the character they often wait a little before attacking, sometimes
+// they attack at once: when they wait, less, with a percentage slider"; "not only the Majini: the Executioners, the lickers, any enemy").
+// Each enemy kind's AI leaves its wait on its own counters (the Majini's wait update VA 0xC13620 only turns it to its target; measured: its
+// waits at 2-3 m of 0.9 to 4.7 s, its counter +0x1FB4 climbing 30 a second from a different value each time), all on the unit's own clock:
+// while an enemy plays a waiting action (a class named "...Wait...", not the searching ones) with a player as its target within 8 m, its
+// unit time scale +0xFD4 (as the chainsaw speed) is its own / the share: 50 % = waits twice as short; given back when it leaves the wait.
+// Its motions keep their speed (user: "I do not want the enemies sped up, only their waiting time"): each motion layer's speed
+// (+0x380 + 0xE0 n + 0x24, the partner's "motion speed" +0x3A4) divided by the same factor, given back if still ours.
+struct SpedWait {
+    uintptr_t enemy;
+    float original;
+    float layers[8];
+    float factor;  // the one its layers were divided by
+};
+
+void KeepLayerSpeeds(SpedWait& w, float factor, bool first) {
+    const float before = first ? factor : w.factor;
+    w.factor = factor;
+    for (int n = 0; n < 8; ++n) {
+        const uintptr_t field = w.enemy + 0x380 + 0xE0 * n + 0x24;
+        float speed = 0.0f;
+        if (!mem::Read(field, speed)) continue;
+        if (first) w.layers[n] = speed;
+        const float ours = w.layers[n] / before;
+        if (!first && std::fabs(speed - ours) > 1e-4f) w.layers[n] = speed;  // a new motion on the layer: its own speed, kept from now on
+        mem::Write(field, w.layers[n] / factor);
+    }
+}
+
+void GiveLayerSpeeds(const SpedWait& w) {
+    for (int n = 0; n < 8; ++n) {
+        const uintptr_t field = w.enemy + 0x380 + 0xE0 * n + 0x24;
+        float speed = 0.0f;
+        if (mem::Read(field, speed) && std::fabs(speed - w.layers[n] / w.factor) < 1e-4f) mem::Write(field, w.layers[n]);
+    }
+}
+std::vector<SpedWait> g_spedWaits;  // render thread
+Feature* g_waitShare = nullptr;
+
+bool WaitingForPlayer(uintptr_t e, float* distance = nullptr) {
+    uint32_t action = 0;
+    uintptr_t target = 0;
+    if (!mem::Read(e + 0x10E0, action)) return false;
+    const char* name = EnemyActionName(e, action);
+    // Not a parasite out waiting to be shot (user, 2026-11-22: the Ndesu on foot got up at once after its plaga's cutscene - logged:
+    // "cEm45ActPlagaWait (1B) shortened x8.0"): the time the players have to hurt it, not a wait before an attack.
+    if (!std::strstr(name, "Wait") || std::strstr(name, "Search") || std::strstr(name, "Plaga") || !mem::Read(e + 0x1BA4, target) || !target ||
+        actors::PlayerIndex(target) < 0)
+        return false;
+    float a[3]{}, b[3]{};
+    if (!mem::SafeRead(reinterpret_cast<void*>(e + 0x30), a, sizeof(a)) || !mem::SafeRead(reinterpret_cast<void*>(target + 0x30), b, sizeof(b)))
+        return false;
+    const float dx = a[0] - b[0], dz = a[2] - b[2];
+    if (distance) *distance = std::sqrt(dx * dx + dz * dz);
+    return dx * dx + dz * dz < 800.0f * 800.0f && std::fabs(a[1] - b[1]) < 300.0f;
+}
+
+// The clock's factor: 100 / share (1 % = x100 at most); 0 % is not a clock: their attack is forced (TickForcedAttacks).
+float WaitFactor() { return 100.0f / std::clamp(g_waitShare->value, 1.0f, 100.0f); }
+
+void RestoreWaits() {
+    const std::vector<uintptr_t> live = Enemies();
+    for (const SpedWait& w : g_spedWaits)
+        if (std::find(live.begin(), live.end(), w.enemy) != live.end()) {
+            mem::Write(w.enemy + 0xFD4, w.original);
+            GiveLayerSpeeds(w);
+        }
+    g_spedWaits.clear();
+}
+
+void TickWaitShare() {
+    if (!actors::InGame()) {  // loading: the units are being freed, nothing is written
+        g_spedWaits.clear();
+        return;
+    }
+    // 0 %: their attack asked as soon as the target is in their reach (licker.cpp); and their waits beyond kZeroShareFrom cm shortened
+    // x kZeroShareFactor (user, 2026-11-15: "the military Majini with stun rods wait a lot before attacking, unlike the villagers" -
+    // logged: forced in reach, 2 m, they waited at 2.5-4 m on their own clock). Not more: the next action's first frame runs at that
+    // speed too (the clock given back at the next tick), x100 would jump it.
+    // At every distance (user, 2026-11-15: "they still wait a lot"; in reach the forced attack ends the wait anyway).
+    constexpr float kZeroShareFactor = 8.0f, kZeroShareFrom = 0.0f;
+    const bool zero = g_waitShare->value < 1.0f;
+    if (zero) TickForcedAttacks();
+    const float factor = zero ? kZeroShareFactor : WaitFactor();
+    const std::vector<uintptr_t> live = Enemies();
+    std::erase_if(g_spedWaits, [&](const SpedWait& w) { return std::find(live.begin(), live.end(), w.enemy) == live.end(); });
+    static std::vector<std::string> logged;  // each enemy class once: which kinds it reaches
+    for (uintptr_t e : live) {
+        auto sped = std::find_if(g_spedWaits.begin(), g_spedWaits.end(), [e](const SpedWait& w) { return w.enemy == e; });
+        float distance = 0.0f;
+        if (WaitingForPlayer(e, &distance) && (!zero || distance > kZeroShareFrom) && !EscapeCooldown(e)) {
+            if (sped == g_spedWaits.end()) {
+                float scale = 0;
+                if (!mem::Read(e + 0xFD4, scale) || scale < 0.5f || scale > 2.0f) continue;  // another option's speed: left alone
+                g_spedWaits.push_back({ e, scale, {}, factor });
+                KeepLayerSpeeds(g_spedWaits.back(), factor, true);
+                uint32_t action = 0;
+                mem::Read(e + 0x10E0, action);
+                const std::string name = EnemyActionName(e, action);
+                if (std::find(logged.begin(), logged.end(), name) == logged.end() && logged.size() < 64) {
+                    logged.push_back(name);
+                    LOG("enemy waits: %08X's %s (%X) shortened x%.1f", static_cast<unsigned>(e), name.c_str(), action, factor);
+                }
+                mem::Write(e + 0xFD4, scale * factor);
+            } else {
+                mem::Write(e + 0xFD4, sped->original * factor);  // slider moved during the wait
+                KeepLayerSpeeds(*sped, factor, false);
+            }
+        } else if (sped != g_spedWaits.end()) {
+            mem::Write(e + 0xFD4, sped->original);
+            GiveLayerSpeeds(*sped);
+            g_spedWaits.erase(sped);
+        }
+    }
+}
+
 // "Ne pas attaquer" (UT "Do Not Attack"): player field +0x1BB4 = 15.0 (0 by default).
 constexpr uintptr_t kDoNotAttack = 0x1BB4;
 // The Weskers ignored it (user, 2026-10-26: Lost in Nightmares' Wesker went on attacking Jill; read live: her +0x1BB4 at
@@ -115,6 +236,7 @@ constexpr uintptr_t kDoNotAttack = 0x1BB4;
 // SetTarget (vtable +0x44, RVA 0x563E60, thiscall(target) ret 4: +0x2C = target), copied to the enemy's +0x1BA4 (RVA
 // 0x5D3EB0). Hooked: a target the option spares becomes the other player.
 std::atomic<bool> g_spared[2]{};
+// Kept for a person playing player 2 too (user, 2026-11-19: "useful for tests").
 bool Spared(int i) { return g_spared[i].load(std::memory_order_relaxed) && !(i == 1 && FinalFightPartnerFree()); }
 using SetTargetFn = void(__fastcall*)(void* intel, void* edx, uintptr_t target);
 SetTargetFn g_setTarget = nullptr;
@@ -212,6 +334,10 @@ Feature& AddDoNotAttack(const char* id, const char* name, int player) {
 }
 }
 
+// ndesu_foot.cpp: "Ne pas attaquer le joueur 1 / 2" on for that player (the option itself: the game also writes P+0x1BB4 for its own
+// waits, e.g. while a player gets up).
+bool EnemiesSparePlayer(int i) { return i >= 0 && i < 2 && Spared(i); }
+
 void RegisterEnemyFeatures() {
     OnFrame(TickSparedTarget);
     Add({ .id = "enemies.freeze_health", .name = "Santé des ennemis figée",
@@ -253,6 +379,19 @@ void RegisterEnemyFeatures() {
                         .tick = TickSawSpeed,
                         .available = actors::InGame, .value = 1.5f, .valueMin = 1.0f, .valueMax = 3.0f,
                         .valueFormat = "x%.1f" });
+    g_waitShare = &Add({ .id = "enemies.wait_share", .name = "Attente des ennemis avant d'attaquer",
+                         .help = "Face au joueur, les ennemis (Majini, bourreaux, lickers, tous) attendent souvent un peu avant "
+                                 "d'attaquer : le curseur est la part de cette attente qu'ils gardent (100 % = celle du jeu, 50 % = "
+                                 "deux fois plus courte). À 0 %, ils attaquent dès que leur cible est à leur portée, au lieu "
+                                 "d'attendre, de tourner autour, de faire un pas de côté ou de reculer, et leur attente plus loin "
+                                 "(au-delà de 2,5 m) est huit fois plus courte. Seulement pendant "
+                                 "qu'ils attendent à moins de 8 m de leur cible ; "
+                                 "leurs mouvements gardent leur vitesse.",
+                         .category = "Ennemis", .kind = Kind::Toggle,
+                         .set = [](bool on) { if (!on) RestoreWaits(); return true; },
+                         .tick = TickWaitShare,
+                         .available = actors::InGame, .value = 50.0f, .valueMin = 0.0f, .valueMax = 100.0f,
+                         .valueFormat = "%.0f %%" });
     AddDoNotAttack("enemies.ignore_p1", "Ne pas attaquer le joueur 1", 0);
     AddDoNotAttack("enemies.ignore_p2", "Ne pas attaquer le joueur 2", 1);
 }

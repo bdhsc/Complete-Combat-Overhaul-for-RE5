@@ -44,6 +44,7 @@ uintptr_t Player1SyncedMeleeTarget();  // wesker_moves.cpp: the enemy of a synch
 bool EnsureRocketTimeHooks();          // rocket_catch.cpp: the rockets in flight slowed with the world
 bool StaminaAllowsSlowMotion();        // stamina.cpp: "Endurance : le ralenti consomme", 25 % at least
 bool EnsureFireIntervalHook();         // fire_rate.cpp: the shots' timer counts real time, stretched by the time speed
+bool EnsureCountdownTimeHook();        // dying.cpp: the dying countdown counts real time, made the world's
 
 namespace {
 std::atomic<bool> g_inventoryOn{ false }, g_dilationOn{ false };
@@ -208,8 +209,9 @@ void TickTime() {
     if (!g_written) {
         float speed = 1.0f;
         if (!mem::Read(field, speed) || speed <= 0.0f || speed > 4.0f) return;  // not a plain speed
-        static bool fireHook = false;
+        static bool fireHook = false, countdownHook = false;
         if (!fireHook) fireHook = EnsureFireIntervalHook();
+        if (!countdownHook) countdownHook = EnsureCountdownTimeHook();
         g_gameSpeed = speed;
         g_written = true;
         LOG("time speed: %.2f -> x%.3f (dilation %.2f, inventory / melee %.3f)", speed, dilation * slow, dilation, slow);

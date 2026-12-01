@@ -28,8 +28,12 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <string>
 
 namespace features {
+std::string Player1NativeMoveId(uintptr_t p, uint32_t action);  // swaps.cpp: the free melee move player 1's action plays
+float MoveCostOf(const std::string& featureId);              // melee_tuning.cpp: its "Coût" (-1: the default)
+void TickNativeCost();                                       // below
 bool PauseMenuIsShown();      // pickup.cpp
 bool Player1Sprinting();      // movement.cpp: the trainer's sprint running
 uintptr_t Player1Cockpit();   // player.cpp: player 1's HUD
@@ -43,7 +47,14 @@ bool Player1InTrainerDodge(); // wesker_moves.cpp: a trainer dodge or getup, RE6
 bool WeskerGuardPlaying();    // wesker_moves.cpp: the RE7 parry's guard
 bool Player1Dying();          // dying.cpp
 bool Player1RingOnLeft();     // player.cpp: his character left-handed by the game
+bool SplitHudPoint(int player, float x, float y, ImVec2& out, float& scale);  // knife_icon.cpp: the local co-op split screen's HUD
+bool PlayerHudShown(int index);  // player.cpp: a player's own HUD on screen
+bool Player2Local();             // player.cpp: a person plays player 2 on this computer
+bool Player2Sprinting();         // movement.cpp: player 2's own sprint (its run toggle's)
+bool PlayerCharacterLeftHanded(int index);  // player.cpp: its HUD mirrored
 bool TimeDilationSlowing();   // time_speed.cpp: "Vitesse du temps" slowing the game
+float WorldTimeSpeed();       // time_speed.cpp: the world's time speed (sFps +0x2C: the game's x the trainer's slow motions)
+float Player1TimeSpeed();     // time_speed.cpp: the time speed player 1 lives at
 void StopTimeDilation();      // time_speed.cpp
 
 namespace {
@@ -70,6 +81,9 @@ std::atomic<float> g_thickness{ 1.0f };
 // unchecked it costs nothing; the stamina never refills while sprinting. Either way it stops while the red arc fills (movement.cpp).
 std::atomic<bool> g_sprintCostOn{ false };
 std::atomic<float> g_sprintCost{ 150.0f };
+// Its second checkbox "seulement en mode stricte" (user, 2026-11-12: "in strict mode the sprint lowers the stamina, in normal mode it only
+// holds the refill"): the cost with "Endurance stricte" only.
+std::atomic<bool> g_sprintStrictOnly{ false };
 // "Endurance : le ralenti consomme" (user, 2026-10-26): "Vitesse du temps" slowing the game drains the slider's points
 // per second (real time) and never refills meanwhile; at 25 % it stops by itself and under 25 % it is refused.
 std::atomic<bool> g_slowCostOn{ false };
@@ -209,6 +223,7 @@ bool EnsureInjuredHook() {
 }
 
 void Tick() {
+    TickNativeCost();
     LARGE_INTEGER now{}, freq{};
     QueryPerformanceCounter(&now);
     QueryPerformanceFrequency(&freq);
@@ -227,6 +242,16 @@ void Tick() {
         return;
     }
     if (PauseMenuIsShown()) return;
+    // The refill and the red arc in the game's time (user, 2026-11-15: "slowing the time, or stopping it by opening the inventory, the
+    // bar goes on refilling: I can cheat by pausing in the inventory to start again with a full bar; time stopped, no refill; slower,
+    // a slower refill"): the world's speed (the inventory's slow motion, "Vitesse du temps", the perfect dodge's, a slowed melee),
+    // nothing with the game in the background (it pauses). The sprint's drain in player 1's own time; the slow motion's own cost per
+    // real second (its option's rule).
+    DWORD pid = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+    const bool front = pid == GetCurrentProcessId();
+    const float gameDt = front ? dt * WorldTimeSpeed() : 0.0f;
+    const float playerDt = front ? dt * Player1TimeSpeed() : 0.0f;
     const bool mayFill = WatchHealth(p, max);
     g_injuredPose = g_exhausted && !g_re6Pose.load(std::memory_order_relaxed);
     const bool held = RefillHeld(p);
@@ -235,7 +260,7 @@ void Tick() {
         if (g_slowCostOn.load(std::memory_order_relaxed) && TimeDilationSlowing()) StopTimeDilation();
         if (!mayFill || held) return;
         const float seconds = std::max(0.1f, g_exhaustSeconds.load(std::memory_order_relaxed));
-        g_red += dt / seconds;
+        g_red += gameDt / seconds;
         if (g_red >= 1.0f) {
             g_red = 0.0f;
             g_exhausted = false;
@@ -255,13 +280,125 @@ void Tick() {
     }
     // Sprinting it never refills, its cost or not (user, 2026-10-26).
     if (Player1Sprinting()) {
-        if (!g_sprintCostOn.load(std::memory_order_relaxed)) return;
-        g_stamina -= g_sprintCost.load(std::memory_order_relaxed) * dt;
+        if (!g_sprintCostOn.load(std::memory_order_relaxed) ||
+            (g_sprintStrictOnly.load(std::memory_order_relaxed) && !g_strict.load(std::memory_order_relaxed)))
+            return;
+        g_stamina -= g_sprintCost.load(std::memory_order_relaxed) * playerDt;
         if (g_stamina <= 0.0f) Exhaust("emptied by the sprint");
         return;
     }
     if (held) return;
-    g_stamina = std::min(max, g_stamina + g_regen.load(std::memory_order_relaxed) * dt);
+    g_stamina = std::min(max, g_stamina + g_regen.load(std::memory_order_relaxed) * gameDt);
+}
+
+// Player 2's own stamina (local co-op, a person playing it on this computer; user, 2026-11-20: "Sheva has no stamina bar, neither at the top
+// nor at the bottom"): the same bar and rules on its own actions - the refill and the red arc in the game's time, held while it sprints,
+// dodges or struggles, its sprint's cost (the same options), empty while dying and full again at a heal; its sprint (movement.cpp) and its
+// dodges (swaps.cpp PlayDodgeP2) refused while its red arc fills, its dodges paying their cost with "Endurance stricte".
+struct SecondStamina {
+    float stamina = 1000.0f, red = 0.0f;
+    bool exhausted = false, needHeal = false, wasDying = false;
+    uintptr_t of = 0;
+    int16_t ref = 0;
+    DWORD lowSince = 0, lastSpend = 0;
+    LARGE_INTEGER last{};
+};
+SecondStamina g_p2;
+bool P2StaminaActive() { return g_on.load(std::memory_order_relaxed) && actors::InGame() && Player2Local() && actors::Player(1); }
+
+void ExhaustP2(const char* why) {
+    if (!g_p2.exhausted) LOG("stamina, player 2: %s, the red arc fills", why);
+    g_p2.stamina = 0.0f;
+    g_p2.exhausted = true;
+    g_p2.red = 0.0f;
+}
+
+void TickP2() {
+    SecondStamina& s = g_p2;
+    LARGE_INTEGER now{}, freq{};
+    QueryPerformanceCounter(&now);
+    QueryPerformanceFrequency(&freq);
+    float dt = s.last.QuadPart ? static_cast<float>(now.QuadPart - s.last.QuadPart) / freq.QuadPart : 0.0f;
+    s.last = now;
+    if (dt > 0.1f) dt = 0.1f;
+    const float max = g_max.load(std::memory_order_relaxed);
+    const uintptr_t p = P2StaminaActive() ? actors::Player(1) : 0;
+    if (!p) {
+        s.stamina = max;
+        s.exhausted = s.needHeal = s.wasDying = false;
+        s.red = 0.0f;
+        s.of = 0;
+        return;
+    }
+    if (PauseMenuIsShown()) return;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+    const float gameDt = pid == GetCurrentProcessId() ? dt * WorldTimeSpeed() : 0.0f;
+    // Its health: dying empties it, a heal (a rise kept a moment, not the revive) fills it.
+    int16_t health = 0;
+    float dyingLeft = 0.0f;
+    bool mayFill = true;
+    if (mem::Read(p + 0x1364, health)) {
+        const DWORD tick = GetTickCount();
+        if (p != s.of) {
+            s.of = p;
+            s.ref = health;
+            s.lowSince = 0;
+            s.needHeal = false;
+        }
+        const bool dying = health == 1 && mem::Read(p + 0x1BAC, dyingLeft) && dyingLeft > 0.0f;
+        if (dying) {
+            ExhaustP2("dying");
+            s.needHeal = s.wasDying = true;
+            s.ref = health;
+            mayFill = false;
+        } else if (s.wasDying) {
+            s.wasDying = false;
+            s.ref = health;
+            s.lowSince = 0;
+        } else if (health > s.ref) {
+            LOG("stamina, player 2: healed (%d -> %d), full", s.ref, health);
+            s.stamina = max;
+            s.exhausted = s.needHeal = false;
+            s.red = 0.0f;
+            s.ref = health;
+            s.lowSince = 0;
+        } else if (health < s.ref) {
+            if (!s.lowSince) s.lowSince = tick | 1;
+            else if (tick - s.lowSince >= 1000) {
+                s.ref = health;
+                s.lowSince = 0;
+            }
+        } else {
+            s.lowSince = 0;
+        }
+        mayFill = mayFill && !s.needHeal && health > 1;
+    }
+    uint32_t action = 0;
+    mem::Read(p + 0x10E0, action);
+    const bool sprinting = Player2Sprinting();
+    const bool held = sprinting || (action >= 0x50 && action <= 0x55) || action == 0x80000000 || action == 0x82 || action == 0x84;
+    if (s.exhausted) {
+        if (!mayFill || held) return;
+        s.red += gameDt / std::max(0.1f, g_exhaustSeconds.load(std::memory_order_relaxed));
+        if (s.red >= 1.0f) {
+            s.red = 0.0f;
+            s.exhausted = false;
+            s.stamina = 0.0f;
+            LOG("stamina, player 2: red arc full, refilling");
+        }
+        return;
+    }
+    if (sprinting) {
+        if (!g_sprintCostOn.load(std::memory_order_relaxed) ||
+            (g_sprintStrictOnly.load(std::memory_order_relaxed) && !g_strict.load(std::memory_order_relaxed)))
+            return;
+        s.stamina -= g_sprintCost.load(std::memory_order_relaxed) * gameDt;
+        if (s.stamina <= 0.0f) ExhaustP2("emptied by the sprint");
+        return;
+    }
+    if (held) return;
+    s.stamina = std::min(max, s.stamina + g_regen.load(std::memory_order_relaxed) * gameDt);
 }
 
 // An arc from angle `from` to `to` (screen radians: 0 right, pi / 2 down), `thickness` pixels.
@@ -271,18 +408,53 @@ void Arc(ImDrawList* dl, ImVec2 c, float r, float from, float to, float thicknes
     dl->PathStroke(color, ImDrawFlags_None, thickness);
 }
 
+void DrawFor(int who);  // below: one player's bar
 void Draw() {
+    DrawFor(0);
+    if (P2StaminaActive()) DrawFor(1);
+}
+
+// One player's bar: player 1's in the whole screen (or round his rings in the local co-op split screen), player 2's round its rings there.
+void DrawFor(int who) {
     // Shown with the health ring only (user, 2026-10-29: it stayed in the pause menu and the in-game cutscenes).
-    if (!g_on.load(std::memory_order_relaxed) || !actors::InGame() || !Player1HudShown()) return;
+    if (!g_on.load(std::memory_order_relaxed) || !actors::InGame() || (who == 0 && !Player1HudShown())) return;
     const ImVec2 screen = ImGui::GetIO().DisplaySize;
     // A left-handed character has his health ring on the left of the screen (user, 2026-10-26, Sheva: the ring at the
     // bottom left): the arc goes round that ring, the same way as Chris's (user: mirrored, it emptied the wrong way).
     // The character's own hand, not the one he holds his weapons with now ("Main inversée", the bow).
     const bool leftRing = Player1RingOnLeft();
-    const ImVec2 c(screen.x * (leftRing ? kLeftCentreX : kCentreX), screen.y * (leftRing ? kLeftCentreY : kCentreY));
-    const float r = screen.y * kRadius;
+    ImVec2 c(screen.x * (leftRing ? kLeftCentreX : kCentreX), screen.y * (leftRing ? kLeftCentreY : kCentreY));
+    float r = screen.y * kRadius;
     // The health gauge's band is about 16 px wide at 1280 lines (user's screenshots, 2026-10-26).
-    const float thickness = std::max(3.0f, screen.y * 0.0125f * g_thickness.load(std::memory_order_relaxed));
+    float thickness = std::max(3.0f, screen.y * 0.0125f * g_thickness.load(std::memory_order_relaxed));
+    // The local co-op split screen (user, 2026-11-20: "the stamina stays big at the bottom right", then "not on Chris in Sheva's part"):
+    // round his ring in his part, the same place in the HUD layout (the ring's centre (1041.3, 582), radius 78.4, band 10 units: the values
+    // above at 16:10), and round the partner's ring in player 2's part (centre (1134.5, 463.5), its band 0.71 of the size: radius 56.4, band
+    // 7.1).
+    struct ArcAt {
+        ImVec2 c;
+        float r, thickness;
+    };
+    ArcAt arcs[2]{ { c, r, thickness } };
+    int arcCount = who == 0 ? 1 : 0;
+    float splitScale = 0.0f;
+    ImVec2 at{};
+    // Each ring's own centre (user, 2026-11-20: "only Chris's on Sheva's screen is perfect"; circles fitted on the rings' bands and the arcs:
+    // the game's mirrored HUD is not quite the mirror of the other, the own ring 1 px left in Chris's part, 4 px left and 1 px low in Sheva's,
+    // the partner's ring 3 px left in Chris's part): its own ring (1042.1, 582) / mirrored (1038.4, 581.1), the partner's (1136.5, 463.5) /
+    // mirrored (1134.5, 463.5), layout units.
+    const bool ownMirrored = PlayerCharacterLeftHanded(who), otherMirrored = PlayerCharacterLeftHanded(1 - who);
+    if (SplitHudPoint(who, ownMirrored ? 1038.4f : 1042.1f, ownMirrored ? 581.1f : 582.0f, at, splitScale)) {
+        const float k = g_thickness.load(std::memory_order_relaxed);
+        const int other = 1 - who;
+        arcCount = 0;
+        if (PlayerHudShown(who)) arcs[arcCount++] = { at, 78.4f * splitScale, std::max(3.0f, 10.0f * splitScale * k) };
+        if (PlayerHudShown(other) && SplitHudPoint(other, otherMirrored ? 1134.5f : 1136.5f, 463.5f, at, splitScale))
+            arcs[arcCount++] = { at, 56.4f * splitScale, std::max(2.0f, 7.1f * splitScale * k) };
+    }
+    if (!arcCount) return;
+    const bool exhausted = who == 0 ? g_exhausted : g_p2.exhausted;
+    const float stamina = who == 0 ? g_stamina : g_p2.stamina, red = who == 0 ? g_red : g_p2.red;
     const float max = g_max.load(std::memory_order_relaxed);
     // 1000 points = the ring's lower half (as in the mod's picture), from its right end (angle 0, by the health ring's
     // side) round the bottom; more points lengthen it from there to the left and up, its origin kept (user,
@@ -291,9 +463,8 @@ void Draw() {
     const float span = std::min(6.1f, kBaseSpan * max / kBasePoints);
     const float right = 0.0f, left = span;
     ImDrawList* dl = ImGui::GetForegroundDrawList();
-    Arc(dl, c, r, left, right, thickness + 2.0f, IM_COL32(0, 0, 0, 170));
-    const float fill = g_exhausted ? g_red : std::clamp(g_stamina / max, 0.0f, 1.0f);
-    const uint32_t rgb = g_exhausted ? 0xD21E1Eu : g_colour.load(std::memory_order_relaxed);
+    const float fill = exhausted ? red : std::clamp(stamina / max, 0.0f, 1.0f);
+    const uint32_t rgb = exhausted ? 0xD21E1Eu : g_colour.load(std::memory_order_relaxed);
     // Drawn as the health gauge looks (user, 2026-10-26: "same values, yet they do not look alike"; measured on two
     // screenshots, bright and dark phase): a band dark at its edges and bright in its middle, no light core nor outer
     // glow, its middle RGB(21, 146, 13) at the bright phase and (10, 102, 6) at the dark one - a 70 % to 100 % breathing
@@ -312,17 +483,25 @@ void Draw() {
     const float bright = 0.70f + 0.30f * phase;
     const float to = span * fill;
     static constexpr struct { float width, shade; } kBand[] = { { 1.0f, 0.40f }, { 0.72f, 0.75f }, { 0.42f, 1.0f } };
-    for (const auto& b : kBand) {
-        const float k = bright * b.shade;
-        Arc(dl, c, r, right, to, thickness * b.width,
-            IM_COL32(static_cast<int>(((rgb >> 16) & 0xFF) * k), static_cast<int>(((rgb >> 8) & 0xFF) * k),
-                     static_cast<int>((rgb & 0xFF) * k), 255));
+    for (int n = 0; n < arcCount; ++n) {
+        const ArcAt& arc = arcs[n];
+        Arc(dl, arc.c, arc.r, left, right, arc.thickness + 2.0f, IM_COL32(0, 0, 0, 170));
+        for (const auto& b : kBand) {
+            const float k = bright * b.shade;
+            Arc(dl, arc.c, arc.r, right, to, arc.thickness * b.width,
+                IM_COL32(static_cast<int>(((rgb >> 16) & 0xFF) * k), static_cast<int>(((rgb >> 8) & 0xFF) * k),
+                         static_cast<int>((rgb & 0xFF) * k), 255));
+        }
     }
 }
 }  // namespace
 
 // The gates: false while the red arc fills (the trainer's melee, dodges, quick shots, parries).
 bool StaminaAllows() { return !g_on.load(std::memory_order_relaxed) || !g_exhausted; }
+// RE6's dodges (user, 2026-11-15: "with Endurance, not strict, RE6's dodges must work even without stamina; strict, not"): the "Dodge
+// RE6" style, the slide, the ground's rolls and back dash, the getups, the ground back roll - refused while the red arc fills only with
+// "Endurance stricte".
+bool StaminaAllowsRe6Dodge() { return StaminaAllows() || !g_strict.load(std::memory_order_relaxed); }
 
 // player.cpp: "Soigner le joueur 1" (a heal for the stamina, whatever the dying state).
 void StaminaTrainerHeal() { g_trainerHeal = true; }
@@ -338,8 +517,23 @@ bool StaminaAllowsSlowMotion() {
 
 // "Endurance stricte": the game's melee prompts and the RE7 parry refused while the red arc fills, and costing.
 bool StaminaStrict() { return g_on.load(std::memory_order_relaxed) && g_strict.load(std::memory_order_relaxed); }
+// action_log.cpp: the game's melee prompts hidden and refused while the red arc fills - "Endurance stricte", or "Endurance : cacher les prompts
+// de mêlée" without it (user, 2026-11-12).
+std::atomic<bool> g_hidePrompts{ false };
+bool StaminaHidesPrompts() {
+    return g_on.load(std::memory_order_relaxed) && (g_strict.load(std::memory_order_relaxed) || g_hidePrompts.load(std::memory_order_relaxed));
+}
 
 namespace {
+// The last payment (user, 2026-11-15: "an action that does not happen must not cost stamina": wesker_moves.cpp gives it back when its
+// move ends cut before it could strike).
+struct Paid {
+    DWORD tick = 0;
+    float cost = 0.0f, before = 0.0f;
+    bool exhausted = false;  // it emptied the stamina (the red arc started by it)
+};
+Paid g_paid;
+
 // A move's cost; at 0 the red arc starts. Once per move: a swapped move pressed on a game prompt would pay at the press
 // and at its start.
 void Spend(float cost) {
@@ -347,15 +541,62 @@ void Spend(float cost) {
     const DWORD now = GetTickCount();
     if (now - g_lastSpend.load() < 300) return;
     g_lastSpend = now;
+    g_paid = { now ? now : 1, cost, g_stamina, false };
     g_stamina -= cost;
-    if (g_stamina <= 0.0f) Exhaust("empty");
+    if (g_stamina <= 0.0f) {
+        Exhaust("empty");
+        g_paid.exhausted = true;
+    }
 }
 }  // namespace
 
 // The trainer's free melee moves, dodges, RE6 / throw parries.
 void StaminaSpend() { Spend(g_costTrainer); }
-// "Endurance stricte": a game melee prompt pressed, the RE7 parry.
-void StaminaSpendNative() { Spend(g_costNative); }
+// wesker_moves.cpp: the last payment's time (0: none), and that payment given back if it is still the last (a move cut before its blow).
+DWORD StaminaLastSpendTick() { return g_paid.tick; }
+bool StaminaRefund(DWORD tick) {
+    if (!tick || g_paid.tick != tick || !g_on.load(std::memory_order_relaxed)) return false;
+    if (g_paid.exhausted) {
+        if (!g_exhausted) return false;  // its red arc already over
+        g_exhausted = false;
+        g_red = 0.0f;
+        g_stamina = g_paid.before;
+    } else {
+        g_stamina = std::min(g_max.load(std::memory_order_relaxed), g_stamina + g_paid.cost);
+    }
+    LOG("stamina: %.0f given back (an action that did not happen)%s", g_paid.cost, g_paid.exhausted ? ", its red arc cancelled" : "");
+    g_paid = {};
+    g_lastSpend = 0;
+    return true;
+}
+// A free melee move's own cost (melee_tuning.cpp's table).
+void StaminaSpendCost(float cost) { Spend(cost); }
+// "Endurance stricte": a game melee prompt pressed - its move's own cost (the free melee table's "Coût"; user, 2026-11-12: "you only put
+// the sliders on the trainer's blows, not the native ones: I cannot set how much stamina they cost in strict mode, nor when I call them from
+// the free melee") once its action starts (Player1NativeMoveId, within 0.6 s), else the prompts' cost. Not when a swapped move paid at its
+// start meanwhile (a melee swap: the trainer's move in its place).
+std::atomic<DWORD> g_nativePress{ 0 };
+void StaminaSpendNative() {
+    const DWORD now = GetTickCount();
+    g_nativePress = now ? now : 1;
+}
+void TickNativeCost() {
+    const DWORD at = g_nativePress.load();
+    if (!at) return;
+    if (static_cast<int32_t>(g_lastSpend.load() - at) >= 0) {  // paid by its swapped move
+        g_nativePress = 0;
+        return;
+    }
+    const uintptr_t p = actors::InGame() ? actors::Player(0) : 0;
+    uint32_t action = 0;
+    const std::string id = p && mem::Read(p + 0x10E0, action) ? Player1NativeMoveId(p, action) : std::string();
+    const bool late = GetTickCount() - at > 600;
+    if (id.empty() && !late) return;
+    g_nativePress = 0;
+    const float own = id.empty() ? -1.0f : MoveCostOf(id);
+    Spend(own >= 0.0f ? own : g_costNative.load());
+    if (own >= 0.0f) LOG("stamina: the game's %s pays its own cost, %.0f", id.c_str(), own);
+}
 // RE6's techniques (to come).
 void StaminaSpendRe6() { Spend(g_costRe6); }
 // The RE6 parry's counter.
@@ -374,14 +615,29 @@ void StaminaSpendDodge(float cost) {
     if (cost >= 0.0f && g_strict.load(std::memory_order_relaxed)) Spend(cost);
 }
 
+// Player 2's (local co-op): false while its red arc fills (its sprint, its dodges).
+bool StaminaAllowsP2() { return !P2StaminaActive() || !g_p2.exhausted; }
+// Its dodge's cost with "Endurance stricte" (once per 300 ms, as player 1's).
+void StaminaSpendDodgeP2(float cost) {
+    if (cost < 0.0f || !g_strict.load(std::memory_order_relaxed) || !P2StaminaActive() || g_p2.exhausted) return;
+    const DWORD now = GetTickCount();
+    if (now - g_p2.lastSpend < 300) return;
+    g_p2.lastSpend = now;
+    g_p2.stamina -= cost;
+    if (g_p2.stamina <= 0.0f) ExhaustP2("empty");
+}
+
 void RegisterStamina() {
     OnFrame(Tick);
-    OnHud(Draw);
+    OnFrame(TickP2);
+    OnHud(HudKind::Hud, Draw);
     Feature& on = Add({ .id = "player.stamina", .name = "Endurance",
                         .help = "Chaque coup de mêlée libre ou parade (RE6, projection ; pas la parade au "
                                 "couteau ni la garde de Wesker) du trainer coûte de l'endurance (arc autour de "
                                 "l'anneau de vie ; coûts réglables ci-dessous). À 0, un arc rouge se remplit : jusqu'à ce qu'il soit plein, ni "
-                                "mêlée, ni esquive, ni tir rapide, ni parade au couteau du trainer, ni roulade au sol, et "
+                                "mêlée, ni esquive (celles de RE6 restent possibles, sauf avec « Endurance stricte »), ni tir rapide, ni "
+                                "parade du trainer (la parade au couteau reste possible avec « Parade au couteau sans endurance »), ni "
+                                "roulade au sol, et "
                                 "Chris prend sa pose blessée. Les esquives du trainer (la glissade, les plongées et les "
                                 "mouvements au sol de RE6 compris), les mêlées et esquives du jeu, la garde de Wesker, les "
                                 "roulades au sol et les luttes ne coûtent rien mais arrêtent le remplissage pendant leur "
@@ -445,14 +701,25 @@ void RegisterStamina() {
     }
     Add({ .id = "player.stamina_strict", .name = "Endurance stricte",
           .help = "En plus de l'endurance : les prompts de corps à corps du jeu et la garde de Wesker (parade RE7) "
-                  "coûtent aussi de l'endurance (leurs curseurs de coût), et sont refusés (et cachés) tant que l'arc rouge se remplit (pas "
-                  "l'agenouillement ni l'injection de Wesker). Chaque esquive du trainer (glissade, plongées et mouvements au "
+                  "coûtent aussi de l'endurance (la colonne « Coût » de la mêlée libre, sinon leurs curseurs de coût), et sont refusés "
+                  "(et cachés) tant que l'arc rouge se remplit (pas l'agenouillement ni l'injection de Wesker). Chaque esquive du trainer (glissade, plongées et mouvements au "
                   "sol de RE6 compris) coûte les points de son curseur (Mêlée > Dodge ; tout à gauche, « blocage seul » : elle "
                   "arrête seulement le remplissage). Les esquives du jeu restent libres.",
           .category = "Joueur", .kind = Kind::Toggle,
           .set = [](bool on) {
               if (on && !EnsurePromptPressHook()) return false;
               g_strict = on;
+              return true;
+          },
+          .available = [] { return game::IsSupported(); } });
+    Add({ .id = "player.stamina_hide_prompts", .name = "Endurance : cacher les prompts de mêlée",
+          .help = "Sans « Endurance stricte » : les prompts de corps à corps du jeu sont cachés (et refusés) tant que l'arc rouge se "
+                  "remplit ; ils restent gratuits le reste du temps. Avec « Endurance stricte », ils sont toujours cachés sans "
+                  "endurance. Pas l'agenouillement ni l'injection de Wesker.",
+          .category = "Joueur", .kind = Kind::Toggle,
+          .set = [](bool on) {
+              if (on && !EnsurePromptPressHook()) return false;
+              g_hidePrompts = on;
               return true;
           },
           .available = [] { return game::IsSupported(); } });
@@ -468,18 +735,22 @@ void RegisterStamina() {
           },
           .available = [] { return game::IsSupported(); } });
     Feature& sprint = Add({ .id = "player.stamina_sprint", .name = "Endurance : coût du sprint",
-                            .help = "Cochée : le sprint du trainer retire ces points d'endurance par seconde. Décochée : "
-                                    "il ne coûte rien. Dans les deux cas, l'endurance ne remonte pas pendant le sprint, et "
-                                    "pas de sprint tant que l'arc rouge se remplit.",
+                            .help = "Cochée : le sprint du trainer retire ces points d'endurance par seconde (avec « seulement en "
+                                    "mode strict », seulement avec « Endurance stricte »). Décochée : il ne coûte rien. Dans tous les "
+                                    "cas, l'endurance ne remonte pas pendant le sprint, et pas de sprint tant que l'arc rouge se remplit.",
                             .category = "Joueur", .kind = Kind::Toggle,
                             .set = [](bool on) {
                                 g_sprintCostOn = on;
                                 return true;
                             },
                             .available = [] { return game::IsSupported(); },
-                            .value = 150, .valueMin = 10, .valueMax = 1000, .valueFormat = "%.0f pts/s" });
+                            .value = 150, .valueMin = 10, .valueMax = 1000, .valueFormat = "%.0f pts/s",
+                            .subLabel = "seulement en mode strict" });
     Feature* const sp = &sprint;
-    sprint.tick = [sp] { g_sprintCost.store(sp->value, std::memory_order_relaxed); };
+    sprint.tick = [sp] {
+        g_sprintCost.store(sp->value, std::memory_order_relaxed);
+        g_sprintStrictOnly.store(sp->sub, std::memory_order_relaxed);
+    };
     Feature& slowMotion = Add({ .id = "player.stamina_slow_motion", .name = "Endurance : le ralenti consomme",
                                 .help = "Cochée : le ralenti de « Vitesse du temps » (curseur sous 1) retire ces points "
                                         "d'endurance par seconde, sans remplissage pendant ce temps ; il s'arrête tout seul "

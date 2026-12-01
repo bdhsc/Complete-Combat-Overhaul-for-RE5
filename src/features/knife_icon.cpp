@@ -21,6 +21,8 @@
 #include "common/log.hpp"
 #include "common/mem.hpp"
 #include "common/wav.hpp"
+#include "features/settings_rows.hpp"
+#include "ui/sliders.hpp"
 
 #include <windows.h>
 #include <d3d9.h>
@@ -40,6 +42,22 @@
 #include <vector>
 
 namespace features {
+bool IsNewWeapon(uint16_t id);                        // new_weapons.cpp
+uint16_t NewWeaponBase(uint16_t id);                  // new_weapons.cpp: the knife it is built on, 0 none
+bool NewWeaponAxes();                                 // new_weapons.cpp: the shared ids 0x0118 / 0x0128 are RE9's axes
+bool KnifeInfinite(uint16_t item);                    // fire_rate.cpp: the resistance slider at its end - an indestructible knife
+uint16_t RandomDroppedWeapon(uint32_t roll);          // new_weapons.cpp: a kitchen or boot knife with its model (0: none)
+bool ExpendableWeapon(uint16_t id);                    // new_weapons.cpp: thrown away once broken (the kitchen and boot knives)
+void NoteNewWeaponUnit(uintptr_t unit, uint16_t id);  // new_weapons.cpp: a dropped unit to dress in its model
+bool Player1MovePlaying();  // wesker_moves.cpp: a trainer move of his playing
+// A broken knife's consequences wait for its blow to end (user, 2026-11-12: "when the knife breaks the animation is cut: despite the break's
+// sound and the end of the durability the animation must end, then Chris throws the broken weapon away"): free moving, the aim's loop.
+bool PlayerFreeForBrokenKnife(int i, uintptr_t p) {
+    uint32_t action = 0;
+    if (!p || !mem::Read(p + 0x10E0, action)) return false;
+    if (i == 0 && Player1MovePlaying()) return false;
+    return action <= 0x09 || action == 0x1C || action == 0x23;
+}
 uint16_t KnifeSlotItem(int playerIndex);   // inventory.cpp
 bool KnifeSlotGunAmmo(int playerIndex, int& count, int& capacity);  // inventory.cpp: a firearm in the knife slot
 bool SheathGunRounds(int playerIndex, uint16_t id, int& count, int& capacity);  // inventory.cpp: in or out of the slot
@@ -53,14 +71,27 @@ int KnifeSlotNoneChoice();                 // inventory.cpp: the index of "Rien"
 bool Player1RingOnLeft();                  // player.cpp: the HUD mirrored
 bool PlayerCharacterLeftHanded(int index); // player.cpp: the inventory screen shows his grid on the right
 bool ChamberPlusOneShown(int index);       // fire_rate.cpp: player 1's (0) / the partner's (1) count shows the magazine
+bool DualPistolsOn();                      // dual_pistols.cpp: two guns in player 1's hands
+uint16_t PlayerHeldItem(uintptr_t player);  // knife.cpp
+int ChamberExtraShown(int index);          // fire_rate.cpp: how many beside it (1, two guns 2)
 bool Player2Invisible();                   // player.cpp: "Joueur 2 invisible" (its HUD hidden)
 bool Player1HudShown();                    // player.cpp: the health ring on screen
+bool PlayerHudShown(int index);            // player.cpp: a player's own HUD on screen (player 2's in the split screen)
+bool PlayerInventoryOpen(int index);       // pickup.cpp
+bool SplitViewport(int v, float& x, float& y, float& w, float& h);  // camera.cpp: the local co-op split screen's parts
+bool PauseMenuIsShown();                   // pickup.cpp: the pause menu on screen
+bool ChamberPlusOneShownIn(int owner, int index);  // fire_rate.cpp: player `owner`'s HUD shows player `index`'s magazine
+int ChamberExtraShownIn(int owner, int index);
+bool EnsurePauseMenuWatch();               // pickup.cpp: its watch
 bool EnsureCockpitWatch();                 // player.cpp
 bool EnsureEnemyOnHitHook();               // knife.cpp: the knife hits (KnifeWearHit)
 uintptr_t ItemRecordAddress(uintptr_t player, int k);  // inventory.cpp: record k in use, 0 otherwise
 bool IsKnifeItem(uint16_t id);                         // inventory.cpp
 uint32_t PlayerHeldGrid(uintptr_t player);             // inventory.cpp: the grid of the item in hand, 0xD none
 uintptr_t InventoryKnifeInUse(uintptr_t player);       // inventory.cpp: the inventory knife in hand or equipped
+bool ReloadButtonPressed();                            // quick_knife.cpp: the game's reload button or "Recharger (raccourci)"
+bool PlayKnifeRepairMove();                            // wesker_moves.cpp: the repair's animation (a reload, the knife in hand)
+float KnifeRepairProgress();                           // wesker_moves.cpp: its part played, -1 when it does not play
 uint16_t SheathPlaceItem(int playerIndex, int place);   // inventory.cpp: a place's item (0 the main one), 0 empty
 int SheathPlaceCount();                                 // inventory.cpp: the sheath's places
 int SheathActivePlace(int playerIndex);                 // inventory.cpp: the highlighted place, the one in the slot
@@ -92,12 +123,19 @@ struct Icon {
     int16_t x0, y0, x1, y1;
 };
 constexpr const char* kTextures[] = { "id\\jpn\\cockpit\\cp05_360_NOMIP_BM", "id\\jpn\\cockpit\\cp26_360_NOMIP_BM",
-                                      "id\\jpn\\cockpit\\cp03_360_NOMIP_BM" };
+                                      "id\\jpn\\cockpit\\cp03_360_NOMIP_BM",
+                                      // new_weapons.cpp's icons (custom_models.cpp installs them: DataDir\\models\\icon_<model>.tex)
+                                      "pawn\\wp\\re5tp\\icon_re9_hatchet", "pawn\\wp\\re5tp\\icon_re9_mortal_edge",
+                                      "pawn\\wp\\re5tp\\icon_re4r_combat_knife", "pawn\\wp\\re5tp\\icon_re4r_kitchen_knife",
+                                      "pawn\\wp\\re5tp\\icon_re4r_boot_knife", "pawn\\wp\\re5tp\\icon_re4r_fighting_knife",
+                                      "pawn\\wp\\re5tp\\icon_re4r_primal_knife" };
 constexpr int kDigitsTexture = 2;
 // The HUD's digits number_00..number_09 (cp03), 24 x 32.
 constexpr int16_t kDigits[10][2] = { { 96, 209 }, { 0, 177 }, { 24, 177 }, { 48, 177 }, { 72, 177 },
                                      { 96, 177 }, { 0, 209 }, { 24, 209 }, { 48, 209 }, { 72, 209 } };
 constexpr Icon kIcons[] = {
+    { 0x18, 3, 0, 0, 128, 128 }, { 0x28, 4, 0, 0, 128, 128 },  // new_weapons.cpp: Leon's hatchet, HUNK's Mortal Edge (before the atlas's 0x18)
+    { 0x2A, 5, 0, 0, 128, 128 }, { 0x2B, 6, 0, 0, 128, 128 }, { 0x43, 7, 0, 0, 128, 128 },  // RE4 Remake's combat, kitchen, boot knives
     { 0x01, 0, 408, 102, 510, 204 }, { 0x02, 0, 408, 0, 510, 102 }, { 0x03, 0, 816, 204, 918, 306 }, { 0x04, 0, 510, 0, 612, 102 },
     { 0x05, 0, 714, 0, 816, 102 }, { 0x06, 0, 102, 204, 204, 306 }, { 0x07, 0, 306, 204, 408, 306 }, { 0x08, 0, 204, 204, 306, 306 },
     { 0x09, 0, 612, 0, 714, 102 }, { 0x0A, 0, 306, 408, 408, 510 }, { 0x0B, 0, 612, 102, 714, 204 }, { 0x0C, 0, 714, 102, 816, 204 },
@@ -119,6 +157,9 @@ struct Place {
     float x, y, size;
 };
 constexpr Place kPlaces[2] = { { 1207.0f, 641.0f, 40.0f }, { 980.0f, 474.0f, 36.0f } };
+// The weapon icon in player 1's health ring (its cell's centre and size, layout units) and the second gun's shift from it.
+constexpr Place kDualIcon{ 1042.5f, 580.0f, 102.0f };
+constexpr float kDualIconShift[2] = { 9.0f, -20.0f };
 
 using ResLoadFn = void*(__fastcall*)(void* mgr, void* edx, void* type, const char* path, unsigned flags);
 using ResReleaseFn = void(__fastcall*)(void* res, void* edx);
@@ -131,8 +172,14 @@ struct Texture {
 };
 Texture g_textures[std::size(kTextures)];  // render thread
 
+// The axes' ids holding RE4 Remake's fighting and primal knives ("Haches de RE9..." unticked, new_weapons.cpp).
+constexpr Icon kSharedIcons[] = { { 0x18, 8, 0, 0, 128, 128 }, { 0x28, 9, 0, 0, 128, 128 } };
+
 const Icon* IconOf(uint16_t item) {
     if ((item >> 8) != 0x01) return nullptr;
+    if (!NewWeaponAxes())
+        for (const Icon& icon : kSharedIcons)
+            if (icon.low == (item & 0xFF)) return &icon;
     for (const Icon& icon : kIcons)
         if (icon.low == (item & 0xFF)) return &icon;
     return nullptr;
@@ -196,9 +243,48 @@ IDirect3DTexture9* TextureOf(int index) {
     return texture;
 }
 
-// A place of the 1280x720 layout on the screen, anchored at the bottom right (bottom left mirrored).
+// The part of the screen the HUD is drawn in (render thread): the whole screen, or a player's part of the local co-op split screen - there
+// the game's HUD is its full-screen layout at 1.384 for a 800-line part (2560x800 halves at 2560x1600), anchored 224.1 layout units left of
+// the part's right edge and 28 below its bottom (measured 2026-11-20 on the health rings, the names and the partner's ring of both halves:
+// within 5 px), and the inventory screen centred at the same scale, 6.5 units higher.
+struct HudFrame {
+    int player = 0;              // whose HUD / inventory this part shows
+    ImVec2 origin{ 0.0f, 0.0f }, size{ 0.0f, 0.0f };
+    float scale = 1.0f;
+    bool split = false;
+};
+// The anchor fitted on the health rings' green bands of both halves (user, 2026-11-20: "Chris's stamina too far right in his part, too far left
+// in Sheva's"; circles fitted on the screenshot's pixels: 224.1 / 28.0 put both rings within 1 px).
+constexpr float kSplitScalePerLine = 1.384f / 800.0f, kSplitShiftX = 224.1f, kSplitShiftY = 28.0f, kSplitInventoryShiftY = -6.5f;
+ImVec2 g_hudOrigin{ 0.0f, 0.0f };
+float g_hudShiftX = 0.0f, g_hudShiftY = 0.0f, g_inventoryShiftY = 0.0f;
+
+// The parts to draw in: one per player in the split screen, else the whole screen for player 1.
+int HudFrames(HudFrame (&out)[2]) {
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    float x = 0.0f, y = 0.0f, w = 0.0f, h = 0.0f;
+    if (SplitViewport(0, x, y, w, h)) {
+        for (int v = 0; v < 2; ++v) {
+            if (!SplitViewport(v, x, y, w, h)) return 0;
+            out[v] = { v, ImVec2(x, y), ImVec2(w, h), h * kSplitScalePerLine, true };
+        }
+        return 2;
+    }
+    out[0] = { 0, ImVec2(0.0f, 0.0f), display, std::min(display.x / 1280.0f, display.y / 720.0f), false };
+    return 1;
+}
+void UseFrame(const HudFrame& f) {
+    g_hudOrigin = f.origin;
+    g_hudShiftX = f.split ? kSplitShiftX : 0.0f;
+    g_hudShiftY = f.split ? kSplitShiftY : 0.0f;
+    g_inventoryShiftY = f.split ? kSplitInventoryShiftY : 0.0f;
+}
+void UseWholeScreen() { UseFrame(HudFrame{}); }
+
+// A place of the 1280x720 layout on the screen, anchored at the bottom right (bottom left mirrored), in the frame in use.
 ImVec2 OnScreen(float x, float y, float scale, bool mirrored, const ImVec2& screen) {
-    return ImVec2(mirrored ? (1280.0f - x) * scale : screen.x - (1280.0f - x) * scale, screen.y - (720.0f - y) * scale);
+    const float right = screen.x - (1280.0f - x + g_hudShiftX) * scale, top = screen.y - (720.0f - y - g_hudShiftY) * scale;
+    return ImVec2(g_hudOrigin.x + (mirrored ? screen.x - right : right), g_hudOrigin.y + top);
 }
 
 // An item's HUD icon ("wpXX") centred at `c`, `sizePx` wide.
@@ -229,7 +315,7 @@ constexpr uint16_t kKnifeTypes[4] = { 0x0101, 0x010E, 0x0123, 0x0124 };
 int KnifeType(uint16_t item) {
     for (int k = 0; k < 4; ++k)
         if (item == kKnifeTypes[k]) return k;
-    return -1;
+    return IsNewWeapon(item) ? 0 : -1;  // other games' weapons (new_weapons.cpp): Chris's knife's durability for now
 }
 
 // The units of a full knife of that item.
@@ -278,8 +364,12 @@ struct StoryKnives {
     uint16_t place[2][kSheathPlaces] = {};
     int active[2] = {};
     float savedInv[2][9] = {};
+    // The knife slot's choice (user, 2026-11-13: "every Mercenaries round must restart with only the default knife in the sheath's place 1;
+    // I still choose what I want in the sheath during it" - "we separated the two"): the story's, kept aside while Mercenaries plays.
+    int choice[2] = { -1, -1 };
 };
 StoryKnives g_story;     // render thread
+int g_fileStoryChoice[2] = { -1, -1 };  // the story's choice the file kept (the game left in Mercenaries), -1 none
 bool g_inMerc = false;   // render thread
 uintptr_t g_mercPlayer = 0;
 // The round under way, written to the file too (user, 2026-10-28: a hot reload in a round forgot it, the second knife
@@ -347,6 +437,9 @@ void LoadDurability() {
             g_knives[player - 1].loadedPlace[k - 1] = static_cast<uint16_t>(second);
             g_knives[player - 1].extraUnits[k - 1] = secondUnits;
         }
+        int storyChoice = -1;
+        if (sscanf_s(line.c_str(), "story_choice_p%d=%d", &player, &storyChoice) == 2 && player >= 1 && player <= 2 && storyChoice >= 0)
+            g_fileStoryChoice[player - 1] = storyChoice;
         if (sscanf_s(line.c_str(), "sheath_active_p%d=%d", &player, &active) == 2 && player >= 1 && player <= 2 && active >= 1 &&
             active <= kSheathPlaces)
             g_knives[player - 1].loadedActive = active - 1;
@@ -402,6 +495,11 @@ void SaveDurability() {
     if (merc) {  // the round under way, for a reload in it
         std::snprintf(text, sizeof(text), "merc_player=%X\n", static_cast<unsigned>(g_mercPlayer));
         f << text;
+        for (int i = 0; i < 2; ++i)
+            if (g_story.choice[i] >= 0) {
+                std::snprintf(text, sizeof(text), "story_choice_p%d=%d\n", i + 1, g_story.choice[i]);
+                f << text;
+            }
         for (int i = 0; i < 2; ++i) {
             std::snprintf(text, sizeof(text), "merc_p%d=%.1f,%d\n", i + 1, g_knives[i].units.load(), SheathActivePlace(i));
             f << text;
@@ -447,6 +545,7 @@ void SaveDurability() {
 
 float Units(float units, uint16_t item) {
     const float max = MaxUnits(item);
+    if (KnifeInfinite(item)) return max;  // indestructible: always full
     return units < 0.0f ? max : std::min(units, max);
 }
 
@@ -464,7 +563,14 @@ float Durability(int player) {
 }
 
 // The inventory knife a player holds (its record), 0 when the knife in hand is the slot's or none.
-uintptr_t HeldInventoryKnife(uintptr_t p) { return InventoryKnifeInUse(p); }
+// The inventory's knife really in hand: the record in use whose unit is the one held (user, 2026-11-18: with an RE4 Remake knife equipped,
+// the sheath's knife drawn for the knife aim wore that equipped knife, broke it, and its break refused the sheath knife's attack - "only
+// parries, even in the void").
+uintptr_t HeldInventoryKnife(uintptr_t p) {
+    const uintptr_t record = InventoryKnifeInUse(p);
+    uintptr_t unit = 0, held = 0;
+    return record && mem::Read(record + 0x2C, unit) && unit && mem::Read(p + 0x2634, held) && held == unit ? record : 0;
+}
 
 InventoryKnife* FindInventoryKnife(int player, uintptr_t record) {  // g_invLock held
     for (InventoryKnife& knife : g_invKnives[player])
@@ -636,14 +742,16 @@ void PlayBreakSound() {
     if (g_breakSoundOn.load(std::memory_order_relaxed)) g_breakSound.Play();
 }
 
-void Wear(int player, float units, const char* what) {
+// `sheath`: the sheath's knife whatever is in hand (the knife parry opened by the sheath's aim: user, 2026-11-18, "the sheath's aim still
+// parries with the knife in hand, its durability goes down at each parry" - the parry comes before the sheath's knife is drawn).
+void Wear(int player, float units, const char* what, bool sheath = false) {
     if (!g_durabilityOn.load(std::memory_order_relaxed) || player < 0 || player > 1 || units <= 0.0f) return;
-    // The knife in hand from the inventory wears itself, not the slot's.
+    // The knife in hand from the inventory wears itself, not the slot's. An indestructible one (fire_rate.cpp KnifeInfinite) never.
     const uintptr_t p = actors::Player(player);
-    if (const uintptr_t record = p ? HeldInventoryKnife(p) : 0; record) {
+    if (const uintptr_t record = p && !sheath ? HeldInventoryKnife(p) : 0; record) {
         std::lock_guard<std::mutex> lock(g_invLock);
         InventoryKnife* knife = FindInventoryKnife(player, record);
-        if (!knife) return;  // not seen yet (its first frame)
+        if (!knife || KnifeInfinite(knife->id)) return;  // not seen yet (its first frame), or indestructible
         const float before = Units(knife->units, knife->id), after = std::max(0.0f, before - units);
         knife->units = after;
         g_durabilityDirty = true;
@@ -653,7 +761,7 @@ void Wear(int player, float units, const char* what) {
         }
         return;
     }
-    if (!KnifeSlotHoldsKnife(player)) return;
+    if (!KnifeSlotHoldsKnife(player) || KnifeInfinite(SheathKnifeInUse(player))) return;
     Knife& knife = g_knives[player];
     const int place = SheathActivePlace(player);
     const float before = Durability(player), after = std::max(0.0f, before - units);
@@ -684,14 +792,16 @@ void ThrowBrokenKnives() {
         const uintptr_t record = p ? HeldInventoryKnife(p) : 0;
         if (!record) continue;
         {
+            // Only the kitchen and boot knives (user, 2026-11-18): every other broken knife stays, to be repaired (inventory.cpp
+            // KnifeUnusable: no attack with it).
             std::lock_guard<std::mutex> lock(g_invLock);
             const InventoryKnife* knife = FindInventoryKnife(i, record);
-            if (!knife || knife->units < 0.0f || knife->units > 0.0f) continue;
+            if (!knife || knife->units < 0.0f || knife->units > 0.0f || !ExpendableWeapon(knife->id)) continue;
         }
         uint32_t action = 0;
         uintptr_t vtable = 0, fn = 0;
         const DWORD now = GetTickCount();
-        if (now - asked[i] < 500 || !mem::Read(p + 0x10E0, action) || action == 0x5D || action == 0x5E ||
+        if (now - asked[i] < 500 || !mem::Read(p + 0x10E0, action) || action == 0x5D || action == 0x5E || !PlayerFreeForBrokenKnife(i, p) ||
             !mem::Read(p, vtable) || !mem::Read(vtable + 0xDC, fn) || !fn)
             continue;
         asked[i] = now;
@@ -734,6 +844,13 @@ void FreshSheaths(uintptr_t player) {
             knife.extraBreakPending[k] = false;
         }
         SetPlaces(i, {}, 0);  // the main knife into the slot, whatever this instance knew
+        // The default knife there (user, 2026-11-13: "each Mercenaries restart, only the default knife in the sheath's place 1"): the slot's
+        // choice "Par défaut" (0), changed freely during the round; the story's own is kept aside (TrackMercenaries).
+        if (Feature* slot = Find(kSlotIds[i]); slot && KnifeSlotChoice(i) != 0) {
+            const int before = KnifeSlotChoice(i);
+            Choose(*slot, 0);
+            LOG("knife durability: a Mercenaries round, player %d's knife slot back to the default knife (choice %d before)", i + 1, before);
+        }
     }
     std::lock_guard<std::mutex> lock(g_invLock);
     for (int i = 0; i < 2; ++i) {
@@ -805,6 +922,16 @@ void TrackMercenaries() {
         return;
     }
     const bool merc = MercenariesMode();
+    // The game left in Mercenaries last time (the file kept the story's knife slot choice): the story gets it back at its first frame.
+    if (!merc && !g_inMerc)
+        for (int i = 0; i < 2; ++i)
+            if (g_fileStoryChoice[i] >= 0) {
+                if (Feature* slot = Find(kSlotIds[i]); slot && KnifeSlotChoice(i) != g_fileStoryChoice[i]) Choose(*slot, g_fileStoryChoice[i]);
+                LOG("knife durability: the story again (the game was left in Mercenaries), player %d's knife slot choice %d", i + 1,
+                    g_fileStoryChoice[i]);
+                g_fileStoryChoice[i] = -1;
+                g_durabilityDirty = true;
+            }
     if (merc && !g_inMerc) {  // the story's knives aside
         {
             std::lock_guard<std::mutex> lock(g_invLock);
@@ -817,6 +944,9 @@ void TrackMercenaries() {
             Knife& knife = g_knives[i];
             g_story.units[i] = knife.units.load();
             StoryPlaces(i, g_story.place[i], g_story.placeUnits[i], g_story.active[i]);
+            // The story's knife slot choice: the file's when the game was left in Mercenaries (this choice is then the round's), else now's.
+            g_story.choice[i] = g_fileStoryChoice[i] >= 0 ? g_fileStoryChoice[i] : KnifeSlotChoice(i);
+            g_fileStoryChoice[i] = -1;
             std::fill(std::begin(knife.loadedPlace), std::end(knife.loadedPlace), uint16_t{ 0 });
             knife.loadedActive = -1;
         }
@@ -839,6 +969,11 @@ void TrackMercenaries() {
                 knife.extraBreakPending[k] = false;
             }
             SetPlaces(i, g_story.place[i], g_story.active[i]);
+            if (Feature* slot = Find(kSlotIds[i]); slot && g_story.choice[i] >= 0 && KnifeSlotChoice(i) != g_story.choice[i]) {
+                Choose(*slot, g_story.choice[i]);
+                LOG("knife durability: back to the story, player %d's knife slot choice %d again", i + 1, g_story.choice[i]);
+            }
+            g_story.choice[i] = -1;
         }
         std::lock_guard<std::mutex> lock(g_invLock);
         for (int i = 0; i < 2; ++i) {
@@ -849,6 +984,16 @@ void TrackMercenaries() {
         LOG("knife durability: back to the story, its knives again");
     }
     g_playerGone = false;
+}
+
+// The next place of player i's sheath after `from` (in turn) holding a weapon, -1 when no other place holds one.
+int NextFilledSheathPlace(int i, int from) {
+    const int count = SheathPlaceCount();
+    for (int step = 1; step < count; ++step) {
+        const int place = (from + step) % count;
+        if (SheathPlaceItem(i, place)) return place;
+    }
+    return -1;
 }
 
 void TickDurability() {
@@ -870,8 +1015,18 @@ void TickDurability() {
         }
         // The main knife breaking with other knives in the sheath: the first unbroken one used at once (user, 2026-10-27:
         // the broken main knife left in use blocked the knife and its parry). At the break only: chosen again, it stays.
-        if (knife.breakPending.exchange(false)) {
-            Toast(i == 0 ? "Couteau principal cassé (joueur 1)" : "Couteau principal cassé (joueur 2)", false);
+        const bool free = PlayerFreeForBrokenKnife(i, actors::InGame() ? actors::Player(i) : 0);
+        if (free && knife.breakPending.exchange(false)) {
+            // A kitchen or boot knife is thrown away (user, 2026-11-18), the place's units full for its next weapon; any other stays,
+            // unusable until it is repaired.
+            int thrown = 0;
+            if (ExpendableWeapon(SheathPlaceItem(i, 0)) && SheathActivePlace(i) == 0 && DiscardSheathPlace(i, thrown)) {
+                knife.units = -1.0f;
+                /* i18n */ Toast(i == 0 ? "Couteau cassé et jeté (joueur 1)" : "Couteau cassé et jeté (joueur 2)", false);
+                LOG("knife durability: player %d's main knife broken: a kitchen / boot knife, thrown away", i + 1);
+            } else {
+                Toast(i == 0 ? "Couteau principal cassé (joueur 1)" : "Couteau principal cassé (joueur 2)", false);
+            }
             for (int k = 1; k < SheathPlaceCount() && SheathActivePlace(i) == 0; ++k)
                 if (const uint16_t id = SheathPlaceItem(i, k); id && IsKnifeItem(id) && !Broken(knife.extraUnits[k])) {
                     SetSheathActivePlace(i, k);
@@ -879,12 +1034,33 @@ void TickDurability() {
                     LOG("knife durability: player %d's main knife broken, the knife of place %d used", i + 1, k + 1);
                 }
         }
-        // A knife of another place breaking is gone (only the main knife stays broken in the sheath: user, 2026-10-27),
-        // and the main one goes back into the slot at once - never left on nothing (once the knife is put away if in hand).
+        // A kitchen or boot knife of another place breaking is gone (user, 2026-11-18: only those are thrown away; before, every knife but
+        // the main one), and the main one goes back into the slot at once - never left on nothing (once the knife is put away if in hand).
+        // Any other stays there broken, to be repaired: the next usable place in use, if there is one.
         for (int k = 1; k < kSheathPlaces; ++k)
-            if (knife.extraBreakPending[k].exchange(false) && SheathPlaceItem(i, k)) {
+            if (free && knife.extraBreakPending[k].load() && SheathPlaceItem(i, k) && !ExpendableWeapon(SheathPlaceItem(i, k))) {
+                knife.extraBreakPending[k] = false;
+                const int count = SheathPlaceCount();
+                for (int n = 1; n < count; ++n) {
+                    const int c = (k + n) % count;
+                    const uint16_t id = SheathPlaceItem(i, c);
+                    if (id && (!IsKnifeItem(id) || !Broken(PlaceUnits(i, c)))) {
+                        SetSheathActivePlace(i, c);
+                        break;
+                    }
+                }
+                /* i18n */ Toast(i == 0 ? "Couteau cassé, gardé pour être réparé (joueur 1)" : "Couteau cassé, gardé pour être réparé (joueur 2)",
+                                 false);
+                LOG("knife durability: player %d's knife of place %d broken, kept (place %d in use)", i + 1, k + 1, SheathActivePlace(i) + 1);
+                g_durabilityDirty = true;
+            }
+        for (int k = 1; k < kSheathPlaces; ++k)
+            if (free && knife.extraBreakPending[k].exchange(false) && SheathPlaceItem(i, k)) {
                 SetSheathPlace(i, k, 0, false);
-                SetSheathActivePlace(i, 0);
+                // The main place when it holds a weapon, else the next place holding one (user, 2026-11-17: "switch automatically to the
+                // next sheath place holding something").
+                const int next = SheathPlaceItem(i, 0) ? 0 : NextFilledSheathPlace(i, k);
+                SetSheathActivePlace(i, next >= 0 ? next : 0);
                 knife.extraUnits[k] = -1.0f;
                 Toast(i == 0 ? "Second couteau cassé (joueur 1)" : "Second couteau cassé (joueur 2)", false);
                 LOG("knife durability: player %d's knife of place %d broken and gone, the main one back", i + 1, k + 1);
@@ -936,6 +1112,93 @@ bool RepairKnives(bool all) {
     return true;
 }
 
+// "Réparer le couteau en main (recharger)" (user, 2026-11-12: "repairing the main knife is wrong, from an older way: it must repair the knife
+// in hand, or the sheath's when aiming with it; it needs no shortcut: bind it to the reload - with a knife in hand no other weapon is
+// reloaded by mistake"): the reload pressed with a knife in hand repairs it - in the knife aim (actions 0x22-0x27: the knife aim, the quick
+// knife, the knife attack) the sheath's knife in use (its highlighted place's units), else an inventory knife held.
+// No message (user: "no notification: play a reload animation with the knife in hand, RE9's repair animation later"): repaired only if that
+// animation starts (PlayKnifeRepairMove).
+// Repaired at the reload's end (user, 2026-11-16: "the knife is repaired as soon as I press the key, even when an attack cuts the reload:
+// repair it at the animation's end, so that cut it keeps its durability"): the knife noted at the press, its units given back once the
+// animation has played kRepairDoneAt of itself (KnifeRepairProgress), dropped when it stops before.
+// RE9's sharpening (user, 2026-11-17: "at its end Leon looks whether the axe is sharpened; once past the moment he finishes rubbing the
+// blade the reload is done, cut before it is not"): ch0100_Axe00H 1141_Sharpen (544 frames; research/re9/sharpen_strokes.py) - the left
+// hand's strokes along the blade from frame 56, the last one back at 176; then the stone put away (184-256), the axe raised to his eyes
+// (264-400) and lowered. Done from frame 180.
+constexpr float kRepairDoneAt = 180.0f / 544.0f;
+struct PendingRepair {
+    int player = -1;
+    uintptr_t record = 0;  // an inventory knife's record, else the sheath's place
+    int place = -1;
+    uint16_t id = 0;
+    ULONGLONG since = 0;
+    bool seen = false;
+};
+PendingRepair g_pendingRepair;  // render thread
+
+void TickPendingRepair() {
+    PendingRepair& r = g_pendingRepair;
+    if (r.player < 0) return;
+    const float part = KnifeRepairProgress();
+    if (part >= 0.0f) r.seen = true;
+    if (part >= kRepairDoneAt) {
+        LoadDurability();
+        if (r.record) {
+            std::lock_guard<std::mutex> lock(g_invLock);
+            if (InventoryKnife* knife = FindInventoryKnife(r.player, r.record)) knife->units = -1.0f;
+        } else if (r.place >= 0) {
+            PlaceUnits(r.player, r.place) = -1.0f;
+        }
+        LOG("knife durability: the knife %04X repaired (the blade's rubbing over, %.0f %% of the sharpening)", r.id, part * 100.0f);
+        SaveDurability();
+        r = {};
+    } else if ((r.seen && part < 0.0f) || (!r.seen && GetTickCount64() - r.since > 1500)) {
+        LOG("knife durability: the reload of the knife %04X cut: not repaired", r.id);
+        r = {};
+    }
+}
+
+bool RepairKnifeInHand(int player) {
+    const uintptr_t p = actors::Player(player);
+    uint32_t action = 0;
+    if (!p || !mem::Read(p + 0x10E0, action)) return false;
+    LoadDurability();
+    const bool knifeAim = action >= 0x22 && action <= 0x27;
+    if (const uintptr_t record = knifeAim ? 0 : HeldInventoryKnife(p)) {
+        uint16_t id = 0;
+        float units = -1.0f;
+        {
+            std::lock_guard<std::mutex> lock(g_invLock);
+            if (InventoryKnife* knife = FindInventoryKnife(player, record)) {
+                id = knife->id;
+                units = knife->units;
+            }
+        }
+        if (!id) return false;
+        // Not at full durability (user, 2026-11-16: "the repair starts even with the knife at 100 %: a full weapon is not reloaded").
+        if (units < 0.0f || units >= MaxUnits(id)) return false;
+        if (!PlayKnifeRepairMove()) {
+            LOG("knife durability: the repair's animation refused, the inventory knife %04X not repaired", id);
+            return false;
+        }
+        g_pendingRepair = { player, record, -1, id, GetTickCount64(), false };
+        LOG("knife durability: the inventory knife %04X in hand: repaired at its reload's end", id);
+        return true;
+    }
+    if (!knifeAim) return false;
+    const int place = SheathActivePlace(player);
+    const uint16_t id = SheathKnifeInUse(player);
+    if (!id || !IsKnifeItem(id)) return false;
+    if (const float units = PlaceUnits(player, place); units < 0.0f || units >= MaxUnits(id)) return false;  // full: nothing to repair
+    if (!PlayKnifeRepairMove()) {
+        LOG("knife durability: the repair's animation refused, the sheath's knife %04X not repaired", id);
+        return false;
+    }
+    g_pendingRepair = { player, 0, place, id, GetTickCount64(), false };
+    LOG("knife durability: the sheath's knife %04X (place %d): repaired at its reload's end", id, place);
+    return true;
+}
+
 // "Durabilité : affichage" (user, 2026-10-27): the units as a number or a bar above the icon, or the icon itself fading
 // (100 % to 15 % of opacity; gone once broken, the slot then holding "Rien").
 enum Display { kNumber, kBar, kFading };
@@ -952,7 +1215,8 @@ ImU32 ShareColour(float share) {
 // own digits at its places (1p_000 / 1p_00 / 1p_0: (-36, 24), (-12, 24), (12, 24) from the ring's centre (1041, 583),
 // 24 x 32; player 2's 2p_ ones (-27, 14), (-9, 14), (9, 14) from (1134, 464), 18 x 25), no leading zeros; green when
 // full as a full magazine, else the ammo's grey (orange at a quarter, red at a tenth).
-void DrawRingUnits(ImDrawList* dl, int player, float scale, bool mirrored, const ImVec2& screen) {
+void DrawInfinity(ImDrawList* dl, const ImVec2& c, float h, ImU32 colour);  // below: the game's infinity sign
+void DrawRingUnits(ImDrawList* dl, int player, int role, float scale, bool mirrored, const ImVec2& screen) {
     const uintptr_t p = actors::Player(player);
     const uintptr_t record = p ? HeldInventoryKnife(p) : 0;
     if (!record) return;
@@ -978,15 +1242,25 @@ void DrawRingUnits(ImDrawList* dl, int player, float scale, bool mirrored, const
     };
     static constexpr Ring kRings[2] = { { 1041.0f, 583.0f, -36.0f, 24.0f, 24.0f, 24.0f, 32.0f },
                                         { 1134.0f, 464.0f, -27.0f, 14.0f, 18.0f, 18.0f, 25.0f } };
-    const Ring& ring = kRings[player];
+    const Ring& ring = kRings[role];
     const ImVec2 centre = OnScreen(ring.x, ring.y, scale, mirrored, screen);
-    const int number = std::clamp(static_cast<int>(std::ceil(value)), 0, 999);
-    const int digits[3] = { number / 100, number / 10 % 10, number % 10 };
-    const int first = number >= 100 ? 0 : number >= 10 ? 1 : 2;
-    for (int d = first; d < 3; ++d) {
-        const ImVec2 p0(centre.x + (ring.left + ring.step * d) * scale, centre.y + ring.top * scale);
-        const ImVec2 p1(p0.x + ring.width * scale, p0.y + ring.height * scale);
-        const float u = kDigits[digits[d]][0], v = kDigits[digits[d]][1];
+    if (KnifeInfinite(item)) {  // indestructible: the game's infinity sign where its digits go
+        DrawInfinity(dl, ImVec2(centre.x + (ring.left + 1.5f * ring.step) * scale, centre.y + (ring.top + ring.height * 0.5f) * scale),
+                     ring.height * 0.75f * scale, IM_COL32(0, 255, 0, 255));
+        return;
+    }
+    // Up to 4 digits (user, 2026-11-18: the resistance goes to 3000 "but the HUD shows 999 at most"): a fourth digit makes them 0.82 the
+    // size, their right edge and bottom kept where the game's three are.
+    const int number = std::clamp(static_cast<int>(std::ceil(value)), 0, 9999);
+    const int count = number >= 1000 ? 4 : number >= 100 ? 3 : number >= 10 ? 2 : 1;
+    const float k = count == 4 ? 0.82f : 1.0f;
+    const float step = ring.step * k, w = ring.width * k, h = ring.height * k;
+    const float right = ring.left + ring.step * 2.0f + ring.width, bottom = ring.top + ring.height;
+    for (int d = 0, n = number; d < count; ++d, n /= 10) {
+        const int digit = n % 10;
+        const ImVec2 p0(centre.x + (right - w - step * d) * scale, centre.y + (bottom - h) * scale);
+        const ImVec2 p1(p0.x + w * scale, p0.y + h * scale);
+        const float u = kDigits[digit][0], v = kDigits[digit][1];
         dl->AddImage(ImTextureRef(static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(texture))), p0, p1,
                      ImVec2(u / desc.Width, v / desc.Height), ImVec2((u + 24.0f) / desc.Width, (v + 32.0f) / desc.Height),
                      colour);
@@ -1046,6 +1320,13 @@ void DrawWornIcon(ImDrawList* dl, uint16_t item, bool worn, float units, const I
                   bool showIcon, float brokenAlpha) {
     const int display = g_display.load(std::memory_order_relaxed);
     const float share = units / std::max(1.0f, MaxUnits(item));
+    // An indestructible knife (user, 2026-11-18: "the machete set infinite keeps its progress bar"): its icon and the game's infinity sign
+    // above it, whatever the display chosen (number, bar, fading).
+    if (worn && KnifeInfinite(item)) {
+        if (showIcon || display == kFading) DrawItemIcon(dl, item, c, iconPx, 1.0f);
+        DrawInfinity(dl, ImVec2(c.x, c.y - iconPx * 0.75f), iconPx * 0.36f, IM_COL32(40, 230, 40, 255));
+        return;
+    }
     if (worn && display == kFading) {
         const float alpha = share > 0.0f ? 0.15f + 0.85f * std::clamp(share, 0.0f, 1.0f) : brokenAlpha;
         if (alpha > 0.0f) DrawItemIcon(dl, item, c, iconPx, alpha);
@@ -1056,13 +1337,26 @@ void DrawWornIcon(ImDrawList* dl, uint16_t item, bool worn, float units, const I
     if (worn && display == kBar) DrawUnitsBar(dl, share, ImVec2(c.x, c.y - iconPx * 0.5f - 5.0f * scale), iconPx, scale);
 }
 
+// The game's infinity sign (cp03, beside the digits: the sign of the infinite weapons), centred at `c`, `h` high (user, 2026-11-18: an
+// indestructible knife shows it instead of its units).
+void DrawInfinity(ImDrawList* dl, const ImVec2& c, float h, ImU32 colour) {
+    IDirect3DTexture9* texture = TextureOf(kDigitsTexture);
+    D3DSURFACE_DESC desc{};
+    if (!texture || FAILED(texture->GetLevelDesc(0, &desc)) || !desc.Width || !desc.Height) return;
+    constexpr float u0 = 122.0f, v0 = 213.0f, u1 = 171.0f, v1 = 234.0f;
+    const float w = h * (u1 - u0) / (v1 - v0);
+    dl->AddImage(ImTextureRef(static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(texture))), ImVec2(c.x - w * 0.5f, c.y - h * 0.5f),
+                 ImVec2(c.x + w * 0.5f, c.y + h * 0.5f), ImVec2(u0 / desc.Width, v0 / desc.Height), ImVec2(u1 / desc.Width, v1 / desc.Height),
+                 colour);
+}
+
 // A number in the HUD's digits (cp03), right-aligned on `right`, its bottom on `bottom`, each digit `w` x `h` pixels.
 void DrawDigits(ImDrawList* dl, int number, float right, float bottom, float w, float h, ImU32 colour) {
     IDirect3DTexture9* texture = TextureOf(kDigitsTexture);
     D3DSURFACE_DESC desc{};
     if (!texture || FAILED(texture->GetLevelDesc(0, &desc)) || !desc.Width || !desc.Height) return;
-    number = std::clamp(number, 0, 999);
-    int count = number >= 100 ? 3 : number >= 10 ? 2 : 1;
+    number = std::clamp(number, 0, 9999);
+    int count = number >= 1000 ? 4 : number >= 100 ? 3 : number >= 10 ? 2 : 1;
     for (int k = 0; k < count; ++k, number /= 10) {
         const int digit = number % 10;
         const ImVec2 p1(right - w * k, bottom), p0(p1.x - w, p1.y - h);
@@ -1086,7 +1380,8 @@ ImU32 DigitsColour(float units, uint16_t item) {
 // A place of the inventory screen's 1280x720 layout: centred on the screen (not bottom-anchored as the HUD: the counts
 // drawn that way sat 40 below their cells, user 2026-10-27).
 ImVec2 OnInventoryScreen(float x, float y, float scale, const ImVec2& screen) {
-    return ImVec2((screen.x - 1280.0f * scale) * 0.5f + x * scale, (screen.y - 720.0f * scale) * 0.5f + y * scale);
+    return ImVec2(g_hudOrigin.x + (screen.x - 1280.0f * scale) * 0.5f + x * scale,
+                  g_hudOrigin.y + (screen.y - 720.0f * scale) * 0.5f + (y + g_inventoryShiftY) * scale);
 }
 
 // The sheaths on the inventory screen (user, 2026-10-27: the knife in the sheath - or the weapon the trainer put there -
@@ -1099,19 +1394,29 @@ ImVec2 OnInventoryScreen(float x, float y, float scale, const ImVec2& screen) {
 // The inventory's knives get their units in their cells as the game's counts (bottom right of the cell, smaller digits;
 // measured on the screenshot: 13 x 17.5, right edge 3 left of the centre, bottom 41 below it).
 int ChamberedCount(uintptr_t player, uintptr_t record);  // below: a weapon's count holding its chambered round, else -1
+int ChamberedExtra(uintptr_t player, uintptr_t record);  // below: its rounds above the magazine (1, two guns 2), else 0
 
 // A green "+1", its bottom left at `at`, `height` high, outlined like the counts.
-void DrawPlusOne(ImDrawList* dl, const ImVec2& at, float height, float scale) {
+void DrawPlusOne(ImDrawList* dl, const ImVec2& at, float height, float scale, int extra = 1) {
     ImFont* font = ImGui::GetFont();
     const float size = height * 0.85f, o = std::max(1.0f, scale);
     const ImVec2 p(at.x, at.y - size);
+    const char* text = extra >= 2 ? "+2" : "+1";  // two guns: a round in each chamber
     for (const ImVec2 d : { ImVec2(-o, 0), ImVec2(o, 0), ImVec2(0, -o), ImVec2(0, o) })
-        dl->AddText(font, size, ImVec2(p.x + d.x, p.y + d.y), IM_COL32(0, 0, 0, 200), "+1");
-    dl->AddText(font, size, p, IM_COL32(40, 230, 40, 255), "+1");
+        dl->AddText(font, size, ImVec2(p.x + d.x, p.y + d.y), IM_COL32(0, 0, 0, 200), text);
+    dl->AddText(font, size, p, IM_COL32(40, 230, 40, 255), text);
 }
 
-void DrawInventorySheaths(ImDrawList* dl, float scale, const ImVec2& screen, bool durability) {
-    if (!Player1InventoryOpen()) return;
+// One player's inventory screen (`frame`), both players' places as on the whole screen (user, 2026-11-20: "the sheath's places are too big
+// in the split screen, and on the bottom screen there are none"; then "each screen must show both players' places: from Sheva's screen I
+// look at Chris's grid too").
+void DrawInventorySheaths(ImDrawList* dl, const HudFrame& frame, bool durability) {
+    // Not over the pause menu (user, 2026-11-20: "hide all of the trainer's HUD in the pause"; the inventory stays open under it).
+    static const bool pauseWatch = EnsurePauseMenuWatch();
+    if (!PlayerInventoryOpen(frame.player) || (pauseWatch && PauseMenuIsShown())) return;
+    UseFrame(frame);
+    const float scale = frame.scale;
+    const ImVec2 screen = frame.size;
     static constexpr float kGridX[2] = { 416.0f, 864.0f };
     constexpr float kGridY = 352.0f, kCell = 96.0f, kSize = 44.0f;
     // The places in a row above the grid, centred on it, all the same distance apart (user, 2026-11-05: place 1 left of
@@ -1157,7 +1462,7 @@ void DrawInventorySheaths(ImDrawList* dl, float scale, const ImVec2& screen, boo
                 if (!r || !mem::Read(r + 0x18, grid) || grid > 8 || ChamberedCount(p, r) < 0) continue;
                 const float cellX = gridX + (static_cast<float>(grid % 3) - 1.0f) * kCell;
                 const float cellY = kGridY + (static_cast<float>(grid / 3) - 1.0f) * kCell;
-                DrawPlusOne(dl, OnInventoryScreen(cellX - 1.0f, cellY + 41.0f, scale, screen), 17.5f * scale, scale);
+                DrawPlusOne(dl, OnInventoryScreen(cellX - 1.0f, cellY + 41.0f, scale, screen), 17.5f * scale, scale, ChamberedExtra(p, r));
             }
         if (!durability) continue;
         std::lock_guard<std::mutex> lock(g_invLock);
@@ -1165,6 +1470,11 @@ void DrawInventorySheaths(ImDrawList* dl, float scale, const ImVec2& screen, boo
             const float cellX = gridX + (static_cast<float>(knife.grid % 3) - 1.0f) * kCell;
             const float cellY = kGridY + (static_cast<float>(knife.grid / 3) - 1.0f) * kCell;
             const ImVec2 corner = OnInventoryScreen(cellX - 3.0f, cellY + 41.0f, scale, screen);
+            if (KnifeInfinite(knife.id)) {
+                const float h = 14.0f * scale;
+                DrawInfinity(dl, ImVec2(corner.x - h * 49.0f / 21.0f * 0.5f, corner.y - 17.5f * scale * 0.5f), h, IM_COL32(0, 255, 0, 255));
+                continue;
+            }
             DrawDigits(dl, static_cast<int>(std::ceil(Units(knife.units, knife.id))), corner.x, corner.y, 13.0f * scale,
                        17.5f * scale, DigitsColour(knife.units, knife.id));
         }
@@ -1184,14 +1494,15 @@ struct CountSpot {
 };
 constexpr CountSpot kPlayerCount{ 1051.5f, 622.0f, 1.0f }, kPartnerCount{ 1142.25f, 489.0f, 0.75f };
 
-void DrawChamberPlusOne(ImDrawList* dl, float scale, bool mirrored, const ImVec2& screen, const CountSpot& spot) {
+void DrawChamberPlusOne(ImDrawList* dl, float scale, bool mirrored, const ImVec2& screen, const CountSpot& spot, int extra) {
     constexpr float kSmall = 0.6f;
     const float digitW = 24.0f * spot.size, digitH = 32.0f * spot.size;
     const float onesRight = spot.anchorX + 12.0f * spot.size + digitW * 0.5f;  // layout units
-    const float left = mirrored ? (1280.0f - spot.anchorX + 12.0f * spot.size + digitW * 0.5f) * scale
-                                : screen.x - (1280.0f - onesRight) * scale;
+    // Mirrored (a left-handed character's HUD), the game right-aligns the number in its three elements: the ones digit in the rightmost one,
+    // the mirror of the hundreds' place (anchor - 36; user, 2026-11-20, Sheva's screen: the "+1" sat over Chris's "11").
+    const float left = OnScreen(mirrored ? spot.anchorX - 36.0f * spot.size - digitW * 0.5f : onesRight, 0.0f, scale, mirrored, screen).x;
     const float w = digitW * kSmall * scale, h = digitH * kSmall * scale;
-    const float top = screen.y - (720.0f - (spot.onesCentreY - digitH * 0.5f)) * scale;  // aligned on the digits' top
+    const float top = OnScreen(0.0f, spot.onesCentreY - digitH * 0.5f, scale, mirrored, screen).y;  // aligned on the digits' top
     const ImU32 green = IM_COL32(0, 255, 0, 255), shadow = IM_COL32(0, 0, 0, 200);
     const float thick = std::max(2.0f, 2.2f * scale), arm = w * 0.38f;
     const ImVec2 c(left + 2.0f * scale + w * 0.5f, top + h * 0.5f);
@@ -1201,7 +1512,7 @@ void DrawChamberPlusOne(ImDrawList* dl, float scale, bool mirrored, const ImVec2
         dl->AddRectFilled(ImVec2(c.x - arm + o, c.y - thick * 0.5f + o), ImVec2(c.x + arm + o, c.y + thick * 0.5f + o), colour);
         dl->AddRectFilled(ImVec2(c.x - thick * 0.5f + o, c.y - arm + o), ImVec2(c.x + thick * 0.5f + o, c.y + arm + o), colour);
     }
-    DrawDigits(dl, 1, left + 2.0f * scale + w + w * 0.8f, top + h, w, h, green);
+    DrawDigits(dl, extra, left + 2.0f * scale + w + w * 0.8f, top + h, w, h, green);
 }
 
 // The sheaths on the Organiser screen (user, 2026-11-05: "the sheaths cannot be seen nor used from the Organiser"): each
@@ -1243,12 +1554,22 @@ void DrawOrganiser(ImDrawList* dl, float scale, const ImVec2& display, bool dura
             const uintptr_t record = screen + kOrganiserPages + 0x48 * (page * 9 + cell);
             uint16_t id = 0;
             int16_t rounds = 0;
-            if (!mem::Read(record, id) || (id >> 8) != 1 || IsKnifeItem(id) || !mem::Read(record + 2, rounds)) continue;
+            if (!mem::Read(record, id) || (id >> 8) != 1) continue;
+            if (IsKnifeItem(id) && durability && KnifeInfinite(id)) {  // an indestructible knife: the infinity sign where its count goes
+                const float right = static_cast<float>(x0) + 70.0f + kCell * static_cast<float>(cell % 3);
+                const float bottom = static_cast<float>(y0) + 94.0f + kCell * static_cast<float>(cell / 3);
+                const float h = 12.0f * scale;
+                const ImVec2 rb = OnInventoryScreen(right, bottom, scale, display);
+                DrawInfinity(dl, ImVec2(rb.x - h * 49.0f / 21.0f * 0.5f, rb.y - 8.0f * scale), h, IM_COL32(0, 255, 0, 255));
+                continue;
+            }
+            if (IsKnifeItem(id) || !mem::Read(record + 2, rounds)) continue;
             const int max = OrganiserMax(screen, record);
             if (max <= 0 || rounds <= max) continue;
             const float right = static_cast<float>(x0) + 70.0f + kCell * static_cast<float>(cell % 3);
             const float bottom = static_cast<float>(y0) + 94.0f + kCell * static_cast<float>(cell / 3);
-            DrawPlusOne(dl, OnInventoryScreen(right - kPlusOneShift + 2.0f, bottom, scale, display), 16.0f * scale, scale);
+            DrawPlusOne(dl, OnInventoryScreen(right - kPlusOneShift + 2.0f, bottom, scale, display), 16.0f * scale, scale,
+                        rounds - max);
         }
     }
 }
@@ -1258,35 +1579,81 @@ void Draw() {
     if (!actors::InGame()) {
         const ImVec2 display = ImGui::GetIO().DisplaySize;
         DrawOrganiser(ImGui::GetBackgroundDrawList(), std::min(display.x / 1280.0f, display.y / 720.0f), display, durability);
+        return;
     }
-    if (actors::InGame() && Player1HudShown()) {
-        const ImVec2 screen = ImGui::GetIO().DisplaySize;
-        const float scale = std::min(screen.x / 1280.0f, screen.y / 720.0f);
-        if (ChamberPlusOneShown(0))
-            DrawChamberPlusOne(ImGui::GetBackgroundDrawList(), scale, Player1RingOnLeft(), screen, kPlayerCount);
-        if (ChamberPlusOneShown(1) && actors::Player(1) && !Player2Invisible())
-            DrawChamberPlusOne(ImGui::GetBackgroundDrawList(), scale, Player1RingOnLeft(), screen, kPartnerCount);
-    }
-    if ((!icons && !durability) || !actors::InGame()) return;
-    const ImVec2 screen = ImGui::GetIO().DisplaySize;
-    const float scale = std::min(screen.x / 1280.0f, screen.y / 720.0f);
+    // Each player's part of the local co-op split screen (user, 2026-11-20: the trainer's HUD pieces stayed big at the bottom right): its
+    // own HUD (its ring on the side of its character's hand - Chris right, Sheva left, whoever plays them), its own player's places as the
+    // game's (the big ring, the name below), the other player's as the partner's.
+    HudFrame frames[2];
+    const int count = HudFrames(frames);
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
-    DrawInventorySheaths(dl, scale, screen, durability);
-    if (!Player1HudShown()) return;  // with the health ring: not in the pause menu nor the in-game cutscenes
-    const bool mirrored = Player1RingOnLeft();
-    const bool second = actors::Player(1) && !Player2Invisible();
-    for (int i = 0; i < (second ? 2 : 1); ++i) {
-        // Next to the name: the sheath's knife in use (the second one while there is one). The fading icon is the
-        // durability's display: drawn even without "Icône de l'étui à côté du nom", gone once broken.
-        const Place& place = kPlaces[i];
-        const ImVec2 c = OnScreen(place.x, place.y, scale, mirrored, screen);
-        DrawWornIcon(dl, KnifeSlotItem(i), durability && KnifeSlotHoldsKnife(i), Durability(i), c, place.size * scale, scale,
-                     icons, 0.0f);
-        int count = 0, capacity = 0;
-        if (icons && KnifeSlotGunAmmo(i, count, capacity)) DrawSlotGunAmmo(dl, count, capacity, c, place.size * scale, scale);
-        if (durability) DrawRingUnits(dl, i, scale, mirrored, screen);
+    for (int f = 0; f < count; ++f) {
+        const HudFrame& frame = frames[f];
+        const int self = frame.player, other = 1 - self;
+        if (!PlayerHudShown(self)) continue;  // with the health ring: not in the pause menu nor the in-game cutscenes
+        UseFrame(frame);
+        const ImVec2 screen = frame.size;
+        const float scale = frame.scale;
+        const bool mirrored = frame.split ? PlayerCharacterLeftHanded(self) : Player1RingOnLeft();
+        // Two guns (dual_pistols.cpp; user, 2026-11-13: "duplicate the pistol's icon slightly offset in the HUD, as if there were two"):
+        // the weapon's icon in the health ring drawn again a little up and to the right, over the game's own. Its place in the
+        // 1280x720 layout read on a screenshot at 2560x1600 (the M92F's drawing centred near (1042, 580), its 102-texel cell). Player 1's.
+        if (self == 0 && DualPistolsOn()) {
+            const uintptr_t p1 = actors::Player(0);
+            const ImVec2 c = OnScreen(kDualIcon.x + kDualIconShift[0], kDualIcon.y + kDualIconShift[1], scale, mirrored, screen);
+            DrawItemIcon(dl, p1 ? PlayerHeldItem(p1) : 0, c, kDualIcon.size * scale, 1.0f);
+        }
+        const bool partner = actors::Player(other) && (self == 1 || !Player2Invisible());
+        if (ChamberPlusOneShownIn(self, self))
+            DrawChamberPlusOne(dl, scale, mirrored, screen, kPlayerCount, ChamberExtraShownIn(self, self));
+        if (partner && ChamberPlusOneShownIn(self, other))
+            DrawChamberPlusOne(dl, scale, mirrored, screen, kPartnerCount, ChamberExtraShownIn(self, other));
     }
+    if (!icons && !durability) {
+        UseWholeScreen();
+        return;
+    }
+    for (int f = 0; f < count; ++f) DrawInventorySheaths(dl, frames[f], durability);
+    for (int f = 0; f < count; ++f) {
+        const HudFrame& frame = frames[f];
+        const int self = frame.player, other = 1 - self;
+        if (!PlayerHudShown(self)) continue;
+        UseFrame(frame);
+        const ImVec2 screen = frame.size;
+        const float scale = frame.scale;
+        const bool mirrored = frame.split ? PlayerCharacterLeftHanded(self) : Player1RingOnLeft();
+        const bool second = actors::Player(other) && (self == 1 || !Player2Invisible());
+        for (int role = 0; role < (second ? 2 : 1); ++role) {
+            const int i = role == 0 ? self : other;
+            // Next to the name: the sheath's knife in use (the second one while there is one). The fading icon is the
+            // durability's display: drawn even without "Icône de l'étui à côté du nom", gone once broken.
+            const Place& place = kPlaces[role];
+            const ImVec2 c = OnScreen(place.x, place.y, scale, mirrored, screen);
+            DrawWornIcon(dl, KnifeSlotItem(i), durability && KnifeSlotHoldsKnife(i), Durability(i), c, place.size * scale, scale,
+                         icons, 0.0f);
+            int count2 = 0, capacity = 0;
+            if (icons && KnifeSlotGunAmmo(i, count2, capacity)) DrawSlotGunAmmo(dl, count2, capacity, c, place.size * scale, scale);
+            if (durability) DrawRingUnits(dl, i, role, scale, mirrored, screen);
+        }
+    }
+    UseWholeScreen();
 }
+
+}  // namespace
+
+// stamina.cpp: a place of the HUD layout in a player's part of the local co-op split screen (its ring's side), and the scale there; false out
+// of the split screen (the stamina keeps its full-screen place).
+bool SplitHudPoint(int player, float x, float y, ImVec2& out, float& scale) {
+    HudFrame frames[2];
+    if (HudFrames(frames) != 2 || player < 0 || player > 1) return false;
+    UseFrame(frames[player]);
+    out = OnScreen(x, y, frames[player].scale, PlayerCharacterLeftHanded(player), frames[player].size);
+    scale = frames[player].scale;
+    UseWholeScreen();
+    return true;
+}
+
+namespace {
 
 // The Organiser's cells (see TickOrganiser). Its item icons are named "item_%03x" by VA 0xA02A10 (thiscall(screen, name,
 // id) ret 8, the screen unused) from a table of the items the game stores (VA 0x1128C70, 12-byte entries: u16 id, u16
@@ -1299,6 +1666,9 @@ void __fastcall OrganiserIconName(uintptr_t screen, void*, char* name, uint32_t 
     g_organiserScreen.store(screen, std::memory_order_relaxed);
     g_organiserSeen.store(GetTickCount(), std::memory_order_relaxed);
     const char* knife = nullptr;
+    // Other games' weapons (new_weapons.cpp) their base knife's icon (user, 2026-11-29: RE4 Remake's knives were an M92F there, RE9's axes
+    // too; the sheath's places draw their own).
+    if (const uint16_t base = NewWeaponBase(static_cast<uint16_t>(id))) id = (id & 0xFFFF0000u) | base;
     switch (static_cast<uint16_t>(id)) {
     case 0x0101: knife = "item_123"; break;
     case 0x010E: knife = "item_130"; break;
@@ -1358,6 +1728,7 @@ extern "C" int __cdecl OrganiserCount(char* text, const char* format, int count,
         TickOrganiser();
         if (g_organiser.screen != screen) return 0;
     }
+    if (KnifeInfinite(id)) return 0;  // indestructible: no number, the overlay draws the infinity sign (DrawOrganiser)
     const float units = Units(g_organiserUnits[offset / 0x48].load(std::memory_order_relaxed), id), max = MaxUnits(id);
     uint32_t rgb = 0xFFFFFF;
     if (units >= max) mem::Read(reinterpret_cast<uintptr_t>(mem::Rva(0xDAF658)), rgb);
@@ -1413,19 +1784,24 @@ int RecordCapacity(uintptr_t player, uintptr_t record) {
     }
 }
 
-// A weapon's count holding its chambered round, else -1.
+// A weapon's count holding its chambered round(s) - one, two with the dual pistols - else -1.
 int ChamberedCount(uintptr_t player, uintptr_t record) {
     int32_t count = 0;
     uint32_t id = 0;
     if (!player || !record || !mem::Read(record + 8, count) || !mem::Read(record + 4, id) || ((id >> 8) & 0xFF) != 1) return -1;
     const int capacity = RecordCapacity(player, record);
-    return capacity > 0 && count > capacity ? count : -1;
+    return capacity > 0 && count > capacity && count <= capacity + 2 ? count : -1;
+}
+// How many: the count above the magazine (1 or 2), 0 without.
+int ChamberedExtra(uintptr_t player, uintptr_t record) {
+    const int count = ChamberedCount(player, record);
+    return count > 0 ? count - RecordCapacity(player, record) : 0;
 }
 
 extern "C" int __cdecl InventoryShownCount(uintptr_t record, uintptr_t player) {
     int32_t count = 0;
     mem::Read(record + 8, count);
-    return ChamberedCount(player, record) > 0 ? count - 1 : count;
+    return count - ChamberedExtra(player, record);
 }
 
 __declspec(naked) void InventoryCountStub() {
@@ -1474,10 +1850,24 @@ void EnsureOrganiserPatches() {
 }  // namespace
 
 
-// inventory.cpp's KnifeUnusable: the sheath's main knife broken stays there, unusable (a broken second one is gone).
+// inventory.cpp's KnifeUnusable: a broken sheath knife (not a kitchen or boot knife: those are thrown away) stays there, unusable.
 bool SheathKnifeBroken(int player) {
     if (!g_durabilityOn.load(std::memory_order_relaxed) || player < 0 || player > 1) return false;
     return Broken(PlaceUnits(player, SheathActivePlace(player))) && KnifeSlotHoldsKnife(player);
+}
+
+// inventory.cpp's KnifeUnusable: the inventory's knife in hand (not merely equipped while the sheath's knife is drawn).
+bool InventoryKnifeInHand(uintptr_t player) { return player && HeldInventoryKnife(player) != 0; }
+
+// inventory.cpp's KnifeUnusable: the inventory's knife in hand broken (kept to be repaired: only the kitchen and boot knives are thrown).
+bool HeldInventoryKnifeBroken(int player) {
+    if (!g_durabilityOn.load(std::memory_order_relaxed) || player < 0 || player > 1) return false;
+    const uintptr_t p = actors::InGame() ? actors::Player(player) : 0;
+    const uintptr_t record = p ? HeldInventoryKnife(p) : 0;
+    if (!record) return false;
+    std::lock_guard<std::mutex> lock(g_invLock);
+    const InventoryKnife* knife = FindInventoryKnife(player, record);
+    return knife && knife->units >= 0.0f && knife->units <= 0.0f;
 }
 
 // The inventory's "item put down" sound (user, 2026-10-27: feedback for the sheath's knives): sound\se\core\se_core00
@@ -1812,6 +2202,56 @@ bool SwitchSheathKnife(int player) {
     return true;
 }
 
+// The sheath's place in use emptied in play (user, 2026-11-17: "when a sheath place is empty - a knife that breaks and is thrown away, a
+// grenade down to 0, etc. - switch automatically to the next sheath place holding something"): its weapon gone while it was the place in
+// use (used up, thrown away, a knife broken and gone...), the next place holding a weapon is used, as "Changer de couteau dans l'étui"
+// does with the inventory closed. Not with the inventory or the Organiser open (every place is chosen there, the empty ones too), nor
+// across a level load. Both players (a human player 2 in co-op).
+// Only once the knife aim is over (user, 2026-11-17: "you broke the grenades' protection: I threw the sheath's last one and instead of
+// switching to the knife he is stuck in the throw pose" - the knife put into the slot during the throw 0x27 left him in the knife aim's
+// loop 0x23 with nothing in hand): the switch waits until the empty sheath's own put-away (inventory.cpp UpdateKnifeSlots) has ended the
+// knife aim (actions 0x1E, 0x22-0x27), 10 s at most; a place chosen meanwhile or refilled drops it.
+void TickSheathAutoNext() {
+    static int lastPlace[2] = { -1, -1 };
+    static uint16_t lastItem[2] = {};
+    static int pendingPlace[2] = { -1, -1 };
+    static ULONGLONG pendingSince[2] = {};
+    const bool menus = Player1InventoryOpen() || OrganiserScreenNow() != 0;
+    for (int i = 0; i < 2; ++i) {
+        const uintptr_t p = actors::InGame() ? actors::Player(i) : 0;
+        const bool here = p != 0;
+        const int place = SheathActivePlace(i);
+        const uint16_t item = here ? SheathPlaceItem(i, place) : 0;
+        if (here && !menus && place == lastPlace[i] && lastItem[i] && !item) {
+            pendingPlace[i] = place;
+            pendingSince[i] = GetTickCount64();
+        }
+        lastPlace[i] = here ? place : -1;
+        lastItem[i] = item;
+        if (pendingPlace[i] < 0) continue;
+        if (!here || menus || place != pendingPlace[i] || item || GetTickCount64() - pendingSince[i] > 10000) {
+            pendingPlace[i] = -1;
+            continue;
+        }
+        uint32_t action = 0;
+        if (!mem::Read(p + 0x10E0, action) || action == 0x1E || (action >= 0x22 && action <= 0x27)) continue;
+        pendingPlace[i] = -1;
+        const int next = NextFilledSheathPlace(i, place);
+        if (next < 0 || !SetSheathActivePlace(i, next)) {
+            LOG("sheath of P%d: place %d emptied, no other place holds a weapon", i + 1, place + 1);
+            continue;
+        }
+        g_durabilityDirty = true;
+        lastPlace[i] = next;
+        lastItem[i] = SheathPlaceItem(i, next);
+        LOG("sheath of P%d: place %d emptied, place %d (%04X) used", i + 1, place + 1, next + 1, lastItem[i]);
+        char text[160];
+        std::snprintf(text, sizeof(text), "%s %d : %s", i18n::Tr("Étui : emplacement"), next + 1,
+                      i18n::Tr(ItemDisplayName(lastItem[i]).c_str()));
+        Toast(text);
+    }
+}
+
 // "Couteaux lâchés par les ennemis" (user, 2026-10-27: knives were only found by giving them with the trainer). The
 // drops: the item manager's VA 0x7C0CA0 (thiscall: position, direction, ...) asks VA 0x7BF450 (thiscall(&id, &amount, a,
 // b), ret 0x10) whether something drops and what, then fills a set-item record (+0x76 id, +0x78 amount) for VA
@@ -1826,6 +2266,9 @@ std::atomic<bool> g_dropOn{ false };
 std::atomic<float> g_dropChance[4]{ { 30.0f }, { 15.0f }, { 5.0f }, { 0.0f } };  // 0, 1, 2, 3+ knives
 constexpr const uint16_t (&kDropKnives)[4] = kKnifeTypes;
 constexpr const char* kDropArchives[4] = { "uWp01", "uWp0e", "uWp23", "uWp24" };
+// Only RE4 Remake's kitchen and boot knives drop (user, 2026-11-18: "the Majini may only drop kitchen and boot knives; remove every other,
+// RE5's too: those are the characters' weapons, not to be picked up"): new_weapons.cpp's expendable weapons, Sheva's knife's units
+// (uWp0e's archive, g_dropLoaded[1]).
 std::atomic<bool> g_dropLoaded[4]{};
 
 // The beam of the dropped knives (user, 2026-10-28: "difficile à repérer, pas le grand faisceau de couleur"). An item's
@@ -1850,6 +2293,8 @@ uintptr_t __fastcall HookDropSpawn(void* items, void* edx, void* a, void* b, int
     t_knifeDropped = false;
     const uintptr_t unit = g_dropSpawn(items, edx, a, b, c, d, e);
     if (t_knifeDropped && unit) {
+        uint16_t dropped = 0;
+        if (mem::Read(unit + 0x1AF6, dropped) && IsNewWeapon(dropped)) NoteNewWeaponUnit(unit, dropped);  // its own model (new_weapons.cpp)
         std::lock_guard<std::mutex> lock(g_dropUnitsLock);
         g_dropUnits.push_back(unit);
         if (g_dropUnits.size() > 16) g_dropUnits.erase(g_dropUnits.begin());
@@ -1863,7 +2308,7 @@ void __fastcall HookBeam(void* self, void* edx, int on, void* unit, int blink) {
     const uintptr_t s = reinterpret_cast<uintptr_t>(self);
     uint16_t id = 0;
     bool dropped = false;
-    if (on && g_dropOn.load(std::memory_order_relaxed) && mem::Read(s + 0x86, id) && KnifeType(id) >= 0) {
+    if (on && g_dropOn.load(std::memory_order_relaxed) && mem::Read(s + 0x86, id) && (KnifeType(id) >= 0 || IsNewWeapon(id))) {
         std::lock_guard<std::mutex> lock(g_dropUnitsLock);
         dropped = std::find(g_dropUnits.begin(), g_dropUnits.end(), s - 0x1A70) != g_dropUnits.end();
     }
@@ -1933,21 +2378,23 @@ int UsableKnives() {
     return count;
 }
 
+bool CrateDropOverride(uint32_t* id, uint32_t* amount);  // arena_crates.cpp: its crates give ammunition
+
 bool __fastcall HookDrop(void* items, void* edx, uint32_t* id, uint32_t* amount, int a, int b) {
     const bool drop = g_drop(items, edx, id, amount, a, b);
+    if (CrateDropOverride(id, amount)) return true;
     if (!g_dropOn.load(std::memory_order_relaxed) || !g_durabilityOn.load(std::memory_order_relaxed) || !id || !amount)
         return drop;
     const int knives = UsableKnives();
     const float chance = g_dropChance[std::min(knives, 3)].load(std::memory_order_relaxed);
     static std::minstd_rand random(GetTickCount());
     if (chance <= 0.0f || std::uniform_real_distribution<float>(0.0f, 100.0f)(random) >= chance) return drop;
-    // Any of the four, owned or not (OwnedCheck below lets a knife already owned be picked up).
-    int pick = static_cast<int>(random() % 4);
-    for (int k = 0; k < 4 && !g_dropLoaded[pick].load(); ++k) pick = (pick + 1) % 4;
-    if (!g_dropLoaded[pick].load()) return drop;
-    LOG("knife drop: %04X instead of %s%04X (%d usable knife(s), %.0f %%)", kDropKnives[pick], drop ? "" : "nothing / ",
-        drop ? *id & 0xFFFF : 0, knives, chance);
-    *id = kDropKnives[pick];
+    // A kitchen or boot knife, owned or not (OwnedCheck below lets a knife already owned be picked up).
+    const uint16_t knife = g_dropLoaded[1].load() ? RandomDroppedWeapon(static_cast<uint32_t>(random())) : 0;
+    if (!knife) return drop;
+    LOG("knife drop: %04X instead of %s%04X (%d usable knife(s), %.0f %%)", knife, drop ? "" : "nothing / ", drop ? *id & 0xFFFF : 0,
+        knives, chance);
+    *id = knife;
     *amount = 1;
     t_knifeDropped = true;  // its unit gets the beam (HookDropSpawn)
     return true;
@@ -1981,9 +2428,11 @@ bool EnsureDropHook() {
 using OwnedFn = uintptr_t(__fastcall*)(void* inventory, void* edx, uint32_t type, int index);
 
 uintptr_t __fastcall OwnedCheck(void* inventory, void* edx, uint32_t type, int index) {
-    if (g_dropOn.load(std::memory_order_relaxed))
+    if (g_dropOn.load(std::memory_order_relaxed)) {
         for (uint16_t knife : kDropKnives)
             if ((type & 0xFFFF) == knife) return 0;
+        if (IsNewWeapon(static_cast<uint16_t>(type & 0xFFFF))) return 0;
+    }
     return reinterpret_cast<OwnedFn>(mem::Rva(0x84B5D0))(inventory, edx, type, index);
 }
 
@@ -2003,14 +2452,19 @@ void SetOwnedKnives(bool on) {
     if (on != g_owned->IsApplied()) on ? g_owned->Apply() : g_owned->Restore();
 }
 
-// The knives' archives held, so a dropped knife has its model (a level only loads the weapons it holds).
+// The dropped knives' archive held (Sheva's knife's, the kitchen and boot knives' units), so a dropped knife has its model (a level only
+// loads the weapons it holds).
 void LoadDropKnives() {
-    for (int k = 0; k < 4; ++k)
-        if (!g_dropLoaded[k].load() && LoadWeaponArchive(kDropArchives[k])) g_dropLoaded[k] = true;
+    if (!g_dropLoaded[1].load() && LoadWeaponArchive(kDropArchives[1])) g_dropLoaded[1] = true;
 }
 
 void KnifeWearHit(int player) { Wear(player, g_wearHit.load(std::memory_order_relaxed), "hit"); }
-void KnifeWearParry() { Wear(0, g_wearParry.load(std::memory_order_relaxed), "parry"); }
+bool ParryFromInventoryKnife();  // parry.cpp: the parry's press was the normal aim's, an inventory knife in hand
+void KnifeWearParry() { Wear(0, g_wearParry.load(std::memory_order_relaxed), "parry", !ParryFromInventoryKnife()); }
+float KnifeParryWearNormal() { return g_wearParry.load(std::memory_order_relaxed); }  // parry_reactions.cpp's wear slider
+// parry.cpp, "Réactions des ennemis": the cost the table gives that blow, the parry's own way (the knife in hand or the sheath's).
+void KnifeWearParryUnits(float units) { Wear(0, units, "parry", !ParryFromInventoryKnife()); }
+void KnifeWearUnits(int player, float units, const char* what) { Wear(player, units, what); }  // a move's own wear (the table)
 void KnifeWearRe6Move(int player, int which) {
     static const char* const kWhat[3] = { "knife counter", "throat cut", "knife Ground" };
     if (which >= 0 && which < 3) Wear(player, g_wearRe6Move[which].load(std::memory_order_relaxed), kWhat[which]);
@@ -2018,10 +2472,45 @@ void KnifeWearRe6Move(int player, int which) {
 
 // The Combat tab in two sub-tabs (user, 2026-10-28: "une page spéciale destinée au couteau", everything about the knife
 // in one place, its staggers included): the knife's options in four sections. The knife parry stays in the Parade tab.
+// Per character (user, 2026-11-30: "these options per character too - move them into Combat, since most of the combat options must be per
+// character as well"; per_character.cpp): one sub-tab per settings row, its sections (settings_rows.hpp kCombatSections); the options about
+// player 2 and the friendly fire in "Commun".
 void DrawCombatPanel() {
     if (!ImGui::BeginTabBar("combat")) return;
-    if (ImGui::BeginTabItem(i18n::Tr("Général"))) {
+    if (ImGui::BeginTabItem((std::string(i18n::Tr("Par personnage")) + "###per character").c_str())) {
+        ImGui::TextDisabled("%s", i18n::Tr("Chaque personnage a ses propres réglages de combat : seuls ceux du personnage joué par le joueur 1 s'appliquent."));
+        static constexpr const char* kTitles[] = { N_("Mourant et prises"), N_("Tir"), N_("Déplacement"), N_("Postures de visée"),
+                                                   N_("Au sol"), N_("Endurance") };
+        static_assert(std::size(kTitles) == std::size(kCombatSections));
+        const int played = actors::InGame() ? Player1SettingsRow() : -1;
+        std::vector<std::string> labels;
+        for (int row = 0; row < SettingsRowCount(); ++row) {
+            const std::string who = SettingsRowName(row);
+            labels.push_back((row == played ? who + " *" : who) + "###" + who);
+        }
+        if (widgets::BeginCharacterTabBar("combat per character", widgets::CharacterTabScale(labels))) {
+            for (int row = 0; row < SettingsRowCount(); ++row) {
+                const std::string who = SettingsRowName(row);
+                if (!widgets::TabItem(labels[row].c_str())) continue;
+                ImGui::BeginChild("##scroll", ImVec2(0, 0), ImGuiChildFlags_None);
+                if (row >= 8)
+                    ImGui::TextDisabled("%s", i18n::Tr("Les réglages propres à ce personnage importé, appliqués quand le joueur 1 le joue (son modèle chargé). Au départ, ceux du personnage du jeu qui le porte (Chris pour un homme, Jill pour une femme)."));
+                for (size_t section = 0; section < std::size(kCombatSections); ++section) {
+                    ImGui::SeparatorText(i18n::Tr(kTitles[section]));
+                    ImGui::PushID(static_cast<int>(section));
+                    DrawOptions(std::string(kCombatSections[section]) + " · " + who);
+                    ImGui::PopID();
+                }
+                ImGui::EndChild();
+                ImGui::EndTabItem();
+            }
+            widgets::EndCharacterTabBar();
+        }
+        ImGui::EndTabItem();
+    }
+    if (ImGui::BeginTabItem(i18n::Tr("Commun"))) {
         ImGui::BeginChild("##scroll", ImVec2(0, 0), ImGuiChildFlags_None);
+        ImGui::TextDisabled("%s", i18n::Tr("Pour tous les personnages."));
         DrawOptions("Combat");
         ImGui::EndChild();
         ImGui::EndTabItem();
@@ -2031,12 +2520,12 @@ void DrawCombatPanel() {
         ImGui::TextDisabled(i18n::Tr("La parade au couteau et ses réglages sont dans l'onglet Parade."));
         ImGui::TextDisabled(i18n::Tr("L'étui (l'emplacement du couteau) est dans l'onglet Éditeur d'inventaire, page Général."));
         static constexpr const char* kSections[][2] = {
-            { "Attaques et vacillement", "Couteau" },
-            { "Couteau rapide et visée", "Couteau : rapide" },
-            { "Durabilité", "Couteau : durabilité" },
+            { N_("Attaques et vacillement"), "Couteau" },
+            { N_("Couteau rapide et visée"), "Couteau : rapide" },
+            { N_("Durabilité"), "Couteau : durabilité" },
         };
         for (const auto& section : kSections) {
-            ImGui::SeparatorText(section[0]);
+            ImGui::SeparatorText(i18n::Tr(section[0]));
             ImGui::PushID(section[1]);
             DrawOptions(section[1]);
             ImGui::PopID();
@@ -2054,6 +2543,7 @@ void RegisterKnifeIcon() {
     OnFrame([] {
         EnsureOrganiserPatches();
         EnsureOrganiserDtorHook();
+        TickSheathAutoNext();
     });
     Add({ .id = "hud.knife_slot_icon", .name = "Icône de l'étui à côté du nom",
           .help = "Affiche l'icône de l'objet rangé dans l'étui du couteau à côté du nom de chaque joueur sur le HUD (le "
@@ -2205,11 +2695,12 @@ void RegisterKnifeIcon() {
         (void)sw;
     }
     Feature& drop = Add({ .id = "combat.knife_drop", .name = "Couteaux lâchés par les ennemis",
-                          .help = "Avec « Durabilité du couteau » : un ennemi qui meurt peut lâcher un des quatre couteaux "
-                                  "(à la place de l'objet qu'il aurait lâché), d'autant plus souvent que tu as peu de "
-                                  "couteaux utilisables (principal en état, second couteau, couteaux de l'inventaire) - "
-                                  "voir les curseurs de chance. Sans la durabilité, jamais. Un couteau que tu as déjà "
-                                  "se ramasse quand même (il prend sa propre case).",
+                          .help = "Avec « Durabilité du couteau » : un ennemi qui meurt peut lâcher un couteau de cuisine ou un "
+                                  "couteau de botte de RE4 Remake (à la place de l'objet qu'il aurait lâché), d'autant plus souvent "
+                                  "que tu as peu de couteaux utilisables (principal en état, second couteau, couteaux de "
+                                  "l'inventaire) - voir les curseurs de chance. Les couteaux des personnages ne tombent jamais. "
+                                  "Sans la durabilité, jamais. Un couteau que tu as déjà se ramasse quand même (il prend sa "
+                                  "propre case).",
                           .category = "Couteau : durabilité", .kind = Kind::Toggle,
                           .available = [] { return game::IsSupported(); } });
     drop.set = [](bool on) {
@@ -2248,11 +2739,20 @@ void RegisterKnifeIcon() {
         std::atomic<float>* const target = s.target;
         f.tick = [fp, target] { target->store(fp->value, std::memory_order_relaxed); };
     }
-    Add({ .id = "combat.knife_repair", .name = "Réparer le couteau principal",
-          .help = "Rend au couteau principal de l'étui de chaque joueur (le couteau de base, pas le second couteau ni ceux "
-                  "de l'inventaire) toutes ses unités de résistance.",
-          .category = "Couteau : durabilité", .kind = Kind::Action,
-          .run = [] { return RepairKnives(false); },
+    Add({ .id = "combat.knife_repair", .name = "Réparer le couteau en main (recharger)",
+          .help = "Coché : recharger (la touche du jeu ou « Recharger (raccourci) ») avec un couteau en main le répare (toutes ses "
+                  "unités de résistance), avec une animation de rechargement : le couteau de l'étui quand Chris vise au couteau, sinon "
+                  "le couteau de l'inventaire qu'il tient. Le couteau principal cassé reste dans l'étui et se vise toujours (seules son "
+                  "attaque, les parades et les actions au couteau sont refusées) : il se répare ainsi. Un couteau en main ne se recharge "
+                  "pas : aucune autre arme n'est rechargée par erreur.",
+          .category = "Couteau : durabilité", .kind = Kind::Toggle,
+          .tick = [] {
+              static bool before = true;  // a reload already held when ticked is no press
+              const bool held = ReloadButtonPressed();
+              if (held && !before) RepairKnifeInHand(0);
+              before = held;
+              TickPendingRepair();
+          },
           .available = [] { return game::IsSupported(); } });
     Add({ .id = "combat.knife_repair_all", .name = "Réparer tous les couteaux",
           .help = "Rend toutes leurs unités à tous les couteaux des deux joueurs : principal et second couteau de l'étui, "
@@ -2260,14 +2760,17 @@ void RegisterKnifeIcon() {
           .category = "Couteau : durabilité", .kind = Kind::Action,
           .run = [] { return RepairKnives(true); },
           .available = [] { return game::IsSupported(); } });
-    OnHud(Draw);
+    OnHud(HudKind::Hud, Draw);
     // The story's sheaths aside in Mercenaries whatever the durability option (a second knife exists without it).
     OnFrame([] {
         LoadDurability();
         TrackMercenaries();
     });
-    AddPanel("Combat", DrawCombatPanel,
-             { "Combat", "Couteau", "Couteau : rapide", "Couteau : durabilité" }, true,
-             true);
+    // Its per-character sections' categories (per_character.cpp makes their options at the end of the registrations) and the
+    // originals' hidden one.
+    std::vector<std::string> categories = { "Combat", "Couteau", "Couteau : rapide", "Couteau : durabilité", "Combat (global)" };
+    for (const char* section : kCombatSections)
+        for (int row = 0; row < SettingsRowCount(); ++row) categories.push_back(std::string(section) + " · " + SettingsRowName(row));
+    AddPanel("Combat", DrawCombatPanel, std::move(categories), true, true);
 }
 }  // namespace features

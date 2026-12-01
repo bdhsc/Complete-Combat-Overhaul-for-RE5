@@ -213,6 +213,10 @@ void Tick() {
 bool BetaBackThrowOn() { return g_betaOn.load(std::memory_order_relaxed); }
 
 void RegisterBetaAnims() {
+    // Removed from both builds (user, 2026-11-13: "replace the beta throw in the public and the test version"): "Désaisie de dos façon RE4
+    // Remake (Leon)" (wesker_moves.cpp) takes its place. Before: another modder's animations (Fluffy's "Beta Animations Restored"), only in
+    // the user's own build (user, 2026-11-12).
+    if (true) return;
     Feature& f = Add({ .id = "melee.beta_back_throw", .name = "Projection de dos (animation beta)",
                        .help = "Quand tu te libères seul d'un Majini qui t'a saisi de dos, Chris le projette au lieu du "
                                "coup de coude : animation de la version beta (mod « Beta Animations Restored »), pour "

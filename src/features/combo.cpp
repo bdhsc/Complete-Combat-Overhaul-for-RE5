@@ -26,6 +26,8 @@
 namespace features {
 int ReunionVariant(uintptr_t p, int action);  // swaps.cpp: a Reunion character's Leg Front / Head Flash variants
 bool StaminaAllows();  // stamina.cpp: the red arc not filling
+bool Re4FrontEscapeOn();  // wesker_moves.cpp: "Désaisie façon RE4 (Leon)" plays its own move then
+bool KnifeGrabEscapeRecent();  // licker.cpp: "Désaisie au couteau" plays its own move then
 
 bool EnsurePlayerRequestHook();                            // action_log.cpp
 void RequestCombatMove(int k, uintptr_t target);           // wesker_moves.cpp: a free melee move on it, the next frame
@@ -197,7 +199,7 @@ void TickGrabFlash() {
         if (count >= 64 || !mem::Read(enemy + 0x10E0, action)) continue;
         if (action == kNeckHangDmg && PreviousAction(enemy) == kNeckHang && p1Action == kHeldAction) {
             // "Endurance" empty (user, 2026-10-26): the plain escape only, no follow-up.
-            const bool healthy = Healthy(p1) && !GrabRescueActive() && StaminaAllows();
+            const bool healthy = Healthy(p1) && !GrabRescueActive() && StaminaAllows() && !Re4FrontEscapeOn() && !KnifeGrabEscapeRecent();
             LOG("grab head flash: player 1 pushed enemy %08X off (%s)", static_cast<unsigned>(enemy),
                 healthy ? "waiting until he is free" : "dying: no head flash");
             g_escaped = healthy ? enemy : 0;

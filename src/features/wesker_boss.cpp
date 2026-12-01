@@ -587,7 +587,7 @@ void RegisterWeskerBoss() {
               return true;
           },
           .available = [] { return game::IsSupported(); } });
-    OnHud(DrawFight);
+    OnHud(HudKind::Hud, DrawFight);
     Add({ .id = "enemy.wesker_health", .name = "PV de Wesker (combat final, Lost in Nightmares)",
           .help = "Pendant le combat final contre Wesker et celui de Lost in Nightmares, affiche en haut à gauche ses PV "
                   "avec une barre.",
@@ -598,7 +598,7 @@ void RegisterWeskerBoss() {
               return true;
           },
           .available = [] { return game::IsSupported(); } });
-    OnHud(DrawOtherWesker);
+    OnHud(HudKind::Hud, DrawOtherWesker);
     Add({ .id = "enemy.lin_wesker_stubborn", .name = "Wesker s'entête (Lost in Nightmares)",
           .help = "Dans Lost in Nightmares, Wesker ne s'enfuit plus : ni après un combo complet de Chris et Jill (ce qui le "
                   "fait partir quand le jeu l'autorise), ni au bout de ses 3 minutes. À 1 PV (un neck break par exemple) il "

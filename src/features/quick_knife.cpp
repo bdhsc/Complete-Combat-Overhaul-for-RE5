@@ -27,9 +27,12 @@
 
 namespace features {
 bool StaminaAllows();  // stamina.cpp: the red arc not filling
+void StaminaSpendCost(float cost);  // stamina.cpp: points taken off with "Endurance" on
 
 bool InventoryClickHeld();  // pickup.cpp: "Pas d'attaque depuis l'inventaire"
 bool Re6MeleeTakesFire();   // wesker_moves.cpp: the RE6 melee takes the attack key (an enemy or a crate near)
+bool Re6SprintAttackTakesFire();  // wesker_moves.cpp: sprinting with a sprint attack chosen
+bool Re6MeleeFireHeld();  // below: the attack key held out of aim
 bool Re6GroundHoldsPlayer();  // wesker_moves.cpp: lying or ducked on RE6's ground (no direction for the game)
 bool WeskerKeepsHealth(uintptr_t enemy);  // wesker_boss.cpp: "Wesker n'abandonne jamais"
 bool ForceMajiniState(uintptr_t enemy, int state);  // parry.cpp: a melee prompt state
@@ -42,17 +45,28 @@ extern std::atomic<bool> g_envHeightReady;          // wesker_moves.cpp: an exec
 bool CoopSoloActionPrompt(uintptr_t owner);          // coop_solo.cpp: a co-op object done alone, its prompt on the action
 void LeverTick();                                    // levers.cpp: game thread, a lever kept down
 void BoatTick();                                     // boat.cpp: game thread, the airboat's driver aims
+void NewWeaponsGameTick();                           // new_weapons.cpp: game thread, the new weapons' units dressed
+void CloseAimGameTick();                             // movement.cpp: "Visée de près (RE9)"'s wall / enemy check (game thread)
+void SetRe9QuickShot(bool on);                       // movement.cpp: "Quick shot (RE9)"
+void StartRe9QuickPosture();                         // movement.cpp: RE9's quick shot posture from now
+bool Re9PostureGun(uint16_t item);                   // movement.cpp: a weapon with RE9's postures
+bool EnsurePlayerShotHooks();                        // player.cpp: the guns' Fire hooks (player 1's shots noted)
+void LeonWallRunTick();                              // wesker_moves.cpp: the walls round player 1 for Leon's wall run (game thread)
+void Re6SlideDownTick();                             // wesker_moves.cpp: RE6's slide down a ledge met while sliding (game thread)
 void RaftTick();                                     // raft.cpp: game thread, the raft played alone
 void HeadBlowTick();                                 // melee_tuning.cpp: game thread, a critical's head blow
 void EnvExecTick();                                  // wesker_moves.cpp: game thread, the environmental executions' checks
 void SheathGunReloadTick();                          // inventory.cpp: game thread, the knife slot's gun reloaded
 int Player1Pad();                                    // movement.cpp: the pad index player 1's buttons are read with
+bool Player2Human();                                 // player.cpp: a person plays player 2 (its controller byte not the AI's)
 bool MajiniDieNow(uintptr_t enemy);                 // parry.cpp: health 0 without a hit, dies at once
 bool MajiniBlowOff(uintptr_t enemy, uintptr_t player);  // parry.cpp: a shotgun blast's blow-off without a hit
 bool Re6OnGround();  // wesker_moves.cpp: RE6's ground, no trainer move
 bool EnsurePlayerRequestHook();                      // action_log.cpp: QuickShotRefusesPlayerAction is asked there
 uint32_t Re6EvadeMotion(uint16_t slot);              // wesker_moves.cpp: a motion of re6_evade.lmt in player 1's lists
 bool PlayShotLayer(uintptr_t p, uint32_t motion);    // movement.cpp: RE6's whole-body shot on the leg layer
+bool DualHidesInventory();                           // dual_pistols.cpp: the inventory button is the dual pistols' key now
+uint32_t DualQuickShot(bool turn, float& fire, float& cancel);  // dual_pistols.cpp: two guns' quick shot (0: not dual)
 float ShotLayerFrame(uintptr_t p);                   // movement.cpp: its frame (-1: not playing)
 float ShotLayerLength(uintptr_t p);
 void StopShotLayer(uintptr_t p);
@@ -62,6 +76,10 @@ uint32_t MajiniStateAction(int state);              // parry.cpp: the action of 
 bool EnsureEnemyDamageHook();                       // knife.cpp: RecordBulletDamage is called from it
 bool EnemyOnGround(uintptr_t enemy);                // knife.cpp: falls, hit on the ground (not getting up)
 uint16_t PlayerHeldItem(uintptr_t player);          // knife.cpp
+bool IsKnifeItem(uint16_t id);                      // inventory.cpp
+bool StartKnifeQuickShot(uintptr_t target, bool back);  // wesker_moves.cpp: RE6's knife dash (the knife quick shot), forward / back
+bool Player1InputYaw(float& yaw);                    // movement.cpp: the world yaw of the direction held
+uint32_t PlayerHeldGrid(uintptr_t player);           // inventory.cpp: the grid of the item in hand (9 = the sheath's)
 bool PadHeldMask(uint32_t& mask);                   // movement.cpp: a pad's held mask (false on the keyboard)
 bool UsePadMaskForQuickShot(bool on);               // movement.cpp
 bool Player1PadInUse();                             // movement.cpp
@@ -130,6 +148,16 @@ constexpr int kKnifeAimButton = 0x0D;
 std::atomic<bool> g_knifeAimKey{ false };
 Feature* g_knifeAimFeature = nullptr;
 
+// Player 2's own (local co-op; user, 2026-11-20: "Sheva cannot draw her knife with the knife key"): an option's key held on player 2's device
+// (the same binding as player 1's: each device its own player, hotkeys.cpp).
+bool HeldOnPlayer2Device(const Feature* f) {
+    if (!f) return false;
+    const hotkeys::AllDevices every;
+    for (const hotkeys::Binding* b : { &f->hotkey, &f->hotkey2 })
+        if (hotkeys::OnOtherPlayersDevice(*b) && hotkeys::Held(*b)) return true;
+    return false;
+}
+bool KnifeAimKeyHeldP2() { return g_knifeAimKey.load(std::memory_order_relaxed) && HeldOnPlayer2Device(g_knifeAimFeature); }
 bool KnifeAimKeyHeld() {
     return g_knifeAimKey.load(std::memory_order_relaxed) && g_knifeAimFeature &&
            (hotkeys::Held(g_knifeAimFeature->hotkey) || hotkeys::Held(g_knifeAimFeature->hotkey2));
@@ -172,6 +200,8 @@ bool KnifeKeyOnRt() { return g_knifeKey.load(std::memory_order_relaxed) && !Knif
 bool KnifeKeyHeld() {
     if (!g_knifeKey.load(std::memory_order_relaxed) || !g_knifeKeyFeature || hotkeys::MenuOpen() || Re6OnGround()) return false;
     if (KnifeKeyOnRt() && Re6MeleeTakesFire()) return false;  // RT = the attack key: the RE6 melee first near an enemy
+    // Sprinting with a sprint attack chosen: the attack key's press is the sprint attack's (user, 2026-11-30), a quick knife bound to it too.
+    if (Re6SprintAttackTakesFire() && (KnifeKeyOnRt() || Re6MeleeFireHeld())) return false;
     if (KnifeKeyBound()) return hotkeys::Held(g_knifeKeyFeature->hotkey) || hotkeys::Held(g_knifeKeyFeature->hotkey2);
     return Player1PadInUse() && hotkeys::Held(hotkeys::kPadRT);
 }
@@ -194,6 +224,13 @@ constexpr int kFireButton = 0x0E;
 // Run toggle (movement.cpp): while set, the run button (0x04, pad mask 0x4000) reads as held in query 3.
 constexpr int kRunButton = 0x04;
 std::atomic<bool> g_forceRun{ false };
+std::atomic<int> g_forceRunPad{ -1 };  // player 2's own run toggle: the run read as held on its device only (-1: none)
+// Player 2 played by a person on the keyboard (local co-op; user, 2026-11-20: "each device controls only its own player - the keyboard player
+// 1 and the pad player 2 or the other way round; both player 1 only in pure solo"): the game's keyboard reads without a pad index (-1, as its
+// run check VA 0xB8B4B8: button 0x26 on any device before the run on its own pad) are its, never player 1's rewrites (movement.cpp
+// FollowKeyboardOwner every frame, its run toggle from TickToggleRunP2).
+std::atomic<bool> g_keyboardP2{ false }, g_keyboardP2Runs{ false };
+std::atomic<int> g_forwardPad{ -1 };    // player 2's RE6 locomotion: its direction buttons read as forward on its device only (-1: none)
 // "Déplacement selon la direction (RE6)" (movement.cpp): any direction button held reads as forward (0x00), the others
 // (0x01 back, 0x02 left, 0x03 right) as released, so the game walks / runs straight ahead where the trainer turns him.
 std::atomic<bool> g_directionForward{ false };
@@ -754,6 +791,7 @@ std::atomic<bool> g_quickAsAim{ false };
 std::atomic<bool> g_emulating{ false };
 
 bool RawHeld(int button, int pad) {
+    if (pad < 0 && g_keyboardP2.load(std::memory_order_relaxed)) return false;  // player 2's keyboard (see GameButtonHeld)
     // Without the hooks, the game's own query 3 (as GameButtonHeld).
     const QueryFn query = g_query[3] ? g_query[3] : reinterpret_cast<QueryFn>(mem::Rva(0x39A4D0));
     __try {
@@ -840,6 +878,19 @@ constexpr Re6ShotPair kShotgunShots = { { 68, 10.0f, 90.0f }, { 69, 28.0f, 100.0
 // (the gun brought up, racked, lowered), its cancel that much earlier.
 constexpr Re6ShotPair kNoPumpShots = { { 70, 10.0f, 22.0f }, { 71, 28.0f, 47.0f } };
 
+// The items a quick shot plays with (user, 2026-11-19: "forbid the quick shots with ammunition or sprays in hand: the camera bugs"): a
+// weapon (id 0x01xx; the knives play RE6's dash), not a thrown or single-shot one (grenades, the mine, the eggs, the rocket launchers:
+// inventory.cpp SingleUse).
+bool QuickShotItem(uint16_t id) {
+    if ((id >> 8) != 1) return false;
+    switch (id) {
+    case 0x0106: case 0x0107: case 0x0108: case 0x010A: case 0x0136: case 0x013C: case 0x013D: case 0x013E: case 0x010D: case 0x0135:
+        return false;
+    default:
+        return true;
+    }
+}
+
 const Re6ShotPair* Re6ShotsOf(uint16_t item) {
     switch (item) {
     case 0x102: case 0x110: case 0x111: case 0x112: case 0x11E: case 0x11F: case 0x129: return &kHandgunShots;
@@ -854,6 +905,7 @@ const Re6ShotPair* Re6ShotsOf(uint16_t item) {
 
 constexpr bool kRe6ShotMotions = true;  // see the begin's note
 std::atomic<int> g_shotSlot{ 0 };  // the RE6 shot playing (0: none)
+std::atomic<float> g_re6ShotCost{ 300.0f };  // "Tir rapide façon RE6"'s slider: the stamina a shot takes
 // The game's aim let go once its fire was cut (user, 2026-11-10: "the animation loops a second time, the handgun too": the aim, held
 // until the shot was resolved, showed again when the RE6 motion ended - logged in the aim's end 0x1D then); the shot's resolution goes on.
 std::atomic<bool> g_shotAimDropped{ false };
@@ -1062,6 +1114,9 @@ namespace {
 bool Re6ShotOn();  // below
 }  // namespace
 
+// ndesu_foot.cpp's prompts: "Toutes les actions sur A (manette)" on (the pad's A and X traded for the game).
+bool AllActionsOnA() { return g_allOnA.load(std::memory_order_relaxed); }
+
 // shell_reload.cpp: player p's weapon bank (5, +0xA9C) holds the men's Ithaca M37 list (the Hydra's shots in RE6 mode,
 // the Jail Breaker's and the grenade launcher's with the iron sights).
 bool WeaponBankIsIthaca(uintptr_t p) {
@@ -1125,8 +1180,8 @@ void FaceYaw(uintptr_t p, float yaw) {
     mem::SafeWrite(reinterpret_cast<void*>(p + 0x40), quat, sizeof(quat));
 }
 
-// The nearest living enemy within 8 m of player 1, those in front (75 degrees) first; its direction.
-uintptr_t ShotTarget(uintptr_t p, float& yaw) {
+// The nearest living enemy within 8 m of player 1 (`reach` cm), those in front (75 degrees) first; its direction.
+uintptr_t ShotTarget(uintptr_t p, float& yaw, float reach = 800.0f) {
     float pos[3]{};
     if (!mem::SafeRead(reinterpret_cast<void*>(p + 0x30), pos, sizeof(pos))) return 0;
     const float facing = FacingYaw(p);
@@ -1138,7 +1193,7 @@ uintptr_t ShotTarget(uintptr_t p, float& yaw) {
         if (!mem::Read(enemy + 0x1364, health) || health <= 0 || !mem::SafeRead(reinterpret_cast<void*>(enemy + 0x30), e, sizeof(e)))
             continue;
         const float dx = e[0] - pos[0], dz = e[2] - pos[2], dist = std::sqrt(dx * dx + dz * dz);
-        if (dist > 800.0f || std::fabs(e[1] - pos[1]) > 200.0f) continue;
+        if (dist > reach || std::fabs(e[1] - pos[1]) > 200.0f) continue;
         const float angle = std::atan2(dx, dz);
         const bool front = std::fabs(WrapAngle(angle - facing)) < 1.31f;
         const float score = front ? dist : dist * 1.5f;
@@ -1222,6 +1277,7 @@ struct FakeImpact {
     uintptr_t unit = 0;
     int sprays = 1;
     uint32_t flags = 0x7010200;
+    uint32_t x = 0;  // the spawner's last argument (a parasite's hit: 5)
     alignas(16) float point[4]{};
     alignas(16) float direction[4]{};
 };
@@ -1258,6 +1314,7 @@ void PlayImpactSound(uintptr_t target, bool down, uint16_t item) {
     impact.sprays = !Shotgun(item) ? 1 : pellets > 1 ? (pellets > 12 ? 12 : pellets) : 6;
     const uint32_t known = item >= 0x100 && item < 0x140 ? g_bloodFlags[item - 0x100].load() : 0;
     impact.flags = known ? known : 0x7010200;
+    impact.x = 0;
     g_impactPending = true;  // HookQuery plays it on the game thread
 }
 
@@ -1274,6 +1331,27 @@ void __fastcall HookCommonEffects(void* effects, void* edx, void* unit, uint32_t
         LOG("parry: player 1's blood (flags %08X) not spawned", flags);
         return;
     }
+    // Research (2026-11-22, the Ndesu's plaga's yellowish hit for the climb's knife blows): each distinct (unit class, flags, caller) the
+    // game spawns, once, with the unit's own effects parameters. Remove once the plaga's effect is known.
+    if (!g_fakeSpawning) {
+        static uint32_t seen[96][3];
+        static int count = 0;
+        uintptr_t vt = 0, common = 0;
+        const uintptr_t u = reinterpret_cast<uintptr_t>(unit);
+        const uint32_t caller = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(_ReturnAddress()));
+        if (u) mem::Read(u, vt), mem::Read(u + 0x152C, common);
+        bool known = false;
+        for (int i = 0; i < count && !known; ++i)
+            known = seen[i][0] == vt && seen[i][1] == flags && seen[i][2] == caller;
+        if (!known && count < 96) {
+            seen[count][0] = static_cast<uint32_t>(vt), seen[count][1] = flags, seen[count][2] = caller;
+            ++count;
+            float at[3]{};
+            if (point) mem::SafeRead(point, at, sizeof(at));
+            LOG("effects research: unit %08X (vtable %08X, effects %08X) flags %08X x %08X at (%.0f, %.0f, %.0f), from %08X",
+                static_cast<unsigned>(u), static_cast<unsigned>(vt), static_cast<unsigned>(common), flags, x, at[0], at[1], at[2], caller);
+        }
+    }
     if (!g_fakeSpawning && (flags >> 16) == 0x0701) {
         const uintptr_t p = actors::Player(0);
         uint32_t action = 0;
@@ -1288,11 +1366,31 @@ void __fastcall HookCommonEffects(void* effects, void* edx, void* unit, uint32_t
 }  // namespace
 
 bool MeleePromptButton(uintptr_t button) { return IsMeleePrompt(button); }  // stamina's strict option (action_log.cpp)
+// wesker_moves.cpp's execution prompts: the icon a melee prompt gets now - the fire key's with "Corps à corps sur la touche de tir" (pad 6,
+// keyboard 8 drawn as the fire key), else the game's action icon.
+bool EnsurePromptPressHook();  // action_log.cpp: the prompts' press and offer hooks
+uint32_t MeleePromptIconNow() {
+    return g_meleeOnFire.load(std::memory_order_relaxed) ? (Player1PadInUse() ? kFireIcon : kKeyboardMeleeIcon) : kGameActionIcon;
+}
+// Every attack prompt beside the others (user, 2026-11-17: "ideally it should be so for every attack prompt: choosing between climbing a
+// ladder or smashing the enemy on the wall, picking ammunition up or a head flash"), with "Corps à corps sur la touche de tir": action_log.cpp's
+// offer hook (game thread) gives a melee prompt the fire key's icon as it is offered - the offer refuses a prompt whose keys another holds
+// (VA 0x764985 by its icon), so on the action key it lost to a pickup or a crossing - and the game's exclusivity of a first melee prompt
+// (VA 0x7649C7: all keys 0xFF held) is lifted (g_meleeBesideOthers). Not a boss prompt while the game presses it (its own icon then).
+void MeleePromptOffered(uintptr_t button) {
+    if (!button || !g_meleeOnFire.load(std::memory_order_relaxed) || !IsMeleePrompt(button)) return;
+    if (button == g_bossPromptPressed.load(std::memory_order_relaxed) && GetTickCount64() < g_bossPressUntil.load(std::memory_order_relaxed))
+        return;
+    uint32_t icon = 0;
+    if (mem::Read(button + 0x20, icon) && (icon == 1 || icon == 9)) mem::Write<uint32_t>(button + 0x20, MeleePromptIconNow());
+}
 
 // wesker_moves.cpp's RE6 melee: player 1's attack key held out of any aim (keyboard or pad), no inventory click (the press itself: a
 // prompt shown is tested at the press, Re6MeleePromptShown - user, 2026-11-09: with the melee on the fire key the game's prompt took
 // the press, its prompt went, and the key still held looked like a new press).
 bool Re6MeleePromptShown() { return MeleePromptShown(); }
+// wesker_moves.cpp: the perfect parry cancelled by a press, its prompt pressed once the game shows it.
+bool PressShownMeleePrompt() { return PressMeleePrompt(); }
 
 // wesker_moves.cpp's RE6 melee: another option plays the attack key's press out of aim ("Tir sans viser", the RE6 quick shot, the
 // quick knife key on RT or held with the attack key). Without one the RE6 blows play at every press, no enemy near too (user,
@@ -1344,8 +1442,9 @@ void RunFakeImpact() {
     const CommonEffectsFn spawn = g_commonEffects ? g_commonEffects : reinterpret_cast<CommonEffectsFn>(mem::Rva(0x3757F0));
     __try {
         reinterpret_cast<PlaySeFn>(mem::Rva(0x7570E0))(reinterpret_cast<void*>(impact.unit), nullptr, 0x104, impact.point);
-        if (mem::Read(reinterpret_cast<uintptr_t>(mem::Rva(0xE49C5C)), effects) && effects &&
-            mem::Read(impact.unit + 0x152C, common) && common) {
+        // The unit's common effects (+0x152C) are not required: the spawner tests them itself, and a type 7 / 01 hit first plays the unit's
+        // own hit effect (its +0x1530, VA 0xBC41B0) - the Ndesu's plagas have only that one (their yellowish hit; +0x152C is 0).
+        if (mem::Read(reinterpret_cast<uintptr_t>(mem::Rva(0xE49C5C)), effects) && effects && mem::Read(impact.unit + 0x152C, common)) {
             static uint32_t seed = GetTickCount() | 1;
             for (int i = 0; i < impact.sprays; ++i) {
                 alignas(16) float point[4] = { impact.point[0], impact.point[1], impact.point[2], 0.0f };
@@ -1358,7 +1457,7 @@ void RunFakeImpact() {
                     }
                 g_fakeSpawning = true;
                 spawn(reinterpret_cast<void*>(effects), nullptr, reinterpret_cast<void*>(impact.unit), impact.flags, point,
-                      impact.direction, 0);
+                      impact.direction, impact.x);
                 g_fakeSpawning = false;
             }
         }
@@ -1366,6 +1465,27 @@ void RunFakeImpact() {
         LOG("quick shot RE6: fake impact failed");
     }
 }
+
+}  // namespace
+// ndesu_foot.cpp's knife blows on the Ndesu's plaga (user, 2026-11-22: "a slash sound on the parasite and its blood at each blow, as when
+// it is shot"): a shot's flesh hit (its unit's request 0x104) and blood (the common effects, sprays spread +-20 cm) on `unit` at `point`, the
+// spray towards `from` (game thread).
+void SpawnUnitHit(uintptr_t unit, const float* point, const float* from, int sprays, uint32_t flags, uint32_t x) {
+    if (!unit || !point || !from) return;
+    FakeImpact& impact = g_impact;
+    const float dx = from[0] - point[0], dy = from[1] - point[1], dz = from[2] - point[2];
+    const float len = std::sqrt(dx * dx + dy * dy + dz * dz);
+    if (len < 1.0f) return;
+    impact.unit = unit;
+    impact.sprays = std::clamp(sprays, 1, 12);
+    impact.flags = flags;
+    impact.x = x;
+    impact.point[0] = point[0], impact.point[1] = point[1], impact.point[2] = point[2], impact.point[3] = 0.0f;
+    impact.direction[0] = dx / len, impact.direction[1] = dy / len, impact.direction[2] = dz / len, impact.direction[3] = 0.0f;
+    g_impactPending = true;
+    RunFakeImpact();
+}
+namespace {
 
 // The shot's outcome on its target: a bullet that landed did its own damage; a miss gets the recorded one. Then the
 // state, for handguns and submachine guns.
@@ -1446,6 +1566,13 @@ void TickQuickShot() {
     aimWas = aim;
     if (aimEdge) aimPressed = now | 1;
     if (fireEdge) firePressed = now | 1;
+    // The sheath's aim too (the knife aim key; user, 2026-11-19: "the quick shots with the sheath's aim + attack: the sheath holds knives
+    // and firearms").
+    static bool knifeAimWas = false;
+    static DWORD knifeAimPressed = 0, sheathAsked = 0;
+    const bool knifeAimEdge = knifeAim && !knifeAimWas;
+    knifeAimWas = knifeAim;
+    if (knifeAimEdge) knifeAimPressed = now | 1;
     if (re6) TickWeaponBank(p, g_shotAfter.load() || (g_shotAim.load() && g_shotTarget.load()));
     if (g_damageDirty.load() && Since(g_damageSaved, now) > 3000) {
         g_damageDirty = false;
@@ -1477,13 +1604,58 @@ void TickQuickShot() {
             if (together && !knifeAim && !InventoryClickHeld() && canStart && !meleeOnFire && !Player1Dying())
                 windowTarget = ShotTarget(p, windowYaw);  // no enemy in reach: a plain aimed shot
             begin = windowTarget != 0;
+            // The sheath's aim and fire together: played once the sheath's item is in hand (grid 9: the knife aim draws it), its knife's
+            // RE6 dash (even without a target: straight ahead) or the RE6 quick shot with its firearm; not drawn within half a second:
+            // nothing (the knife aim's own slash or shot stays the game's).
+            const bool sheathTogether = (fireEdge && knifeAim && knifeAimPressed && Since(knifeAimPressed, now) <= window) ||
+                                        (knifeAimEdge && firePressed && Since(firePressed, now) <= window);
+            if (sheathTogether && !begin && !InventoryClickHeld() && !meleeOnFire && !Player1Dying()) sheathAsked = now | 1;
+            if (sheathAsked && Since(sheathAsked, now) > 500) {
+                sheathAsked = 0;
+                LOG("quick shot RE6: the sheath's aim and fire, its item not in hand within 0.5 s: no quick shot");
+            }
+            if (sheathAsked && !begin && PlayerHeldGrid(p) == 9) {
+                sheathAsked = 0;
+                windowTarget = ShotTarget(p, windowYaw);
+                const bool knife = IsKnifeItem(PlayerHeldItem(p));
+                begin = windowTarget != 0 || knife;
+                LOG("quick shot RE6: the sheath's aim and fire, its %s %04X in hand (target %08X)%s", knife ? "knife" : "weapon",
+                    PlayerHeldItem(p), static_cast<unsigned>(windowTarget), begin ? "" : ": no target, no quick shot");
+            }
         } else {
             // The RE6 melee first when an enemy is near (user, 2026-11-09), the shot otherwise.
             begin = fire && !fireWas && !aim && !knifeAim && !InventoryClickHeld() && ShotCanStart(action) && !meleeOnFire &&
                     !Re6MeleeTakesFire();
         }
         if (begin && !StaminaAllows()) begin = false;  // "Endurance": none while the red arc fills
+        if (begin && !QuickShotItem(PlayerHeldItem(p))) {  // ammunition, a spray, a herb, a grenade in hand: no quick shot
+            LOG("quick shot RE6: item %04X in hand, not a weapon to shoot with: no quick shot", PlayerHeldItem(p));
+            begin = false;
+        }
         if (begin) {
+            // Its cost (user, 2026-11-13: "the quick shot takes no stamina", then "the RE6 quick shot option needs a stamina slider
+            // choosing how much a shot takes"): the RE6 shots (alone or aimed and fired together), not the plain "Tir sans viser".
+            if (re6) StaminaSpendCost(g_re6ShotCost.load(std::memory_order_relaxed));
+            // A knife in hand (user, 2026-11-18: "the knife quick shots play the Hydra's motion; in RE6 the knife quick shot was a dash of
+            // Chris forward with two successive blows"): RE6's knife dash (wesker_moves.cpp, its own free melee line) on the shot's target
+            // instead of a shot.
+            if (re6 && !Player1Dying() && IsKnifeItem(PlayerHeldItem(p))) {
+                // Its target within 3 m only (user, 2026-11-23: "the knife quick shot needs a much nearer targeting: I kept dashing at the
+                // Ndesu when I wanted to break the crates, even with it far"): none farther, the dash straight ahead.
+                float yaw = windowYaw;
+                const uintptr_t target = ShotTarget(p, yaw, 300.0f);
+                // Backward when the direction held points away from the target (more than 120 degrees off; no target: from his facing).
+                float input = 0.0f, ahead = FacingYaw(p), e[3]{}, me[3]{};
+                if (target && mem::SafeRead(reinterpret_cast<void*>(target + 0x30), e, sizeof(e)) &&
+                    mem::SafeRead(reinterpret_cast<void*>(p + 0x30), me, sizeof(me)))
+                    ahead = std::atan2(e[0] - me[0], e[2] - me[2]);
+                const bool back = Player1InputYaw(input) && std::fabs(WrapAngle(input - ahead)) > 2.09f;
+                const bool started = StartKnifeQuickShot(target, back);
+                LOG("quick shot RE6: a knife in hand, RE6's knife dash %s%s (target %08X)", back ? "backward " : "",
+                    started ? "started" : "refused", static_cast<unsigned>(target));
+                fireWas = fire;
+                return;
+            }
             g_shotByWindow = windowMode;
             g_shotAim = true;
             g_shotAimDropped = false;
@@ -1512,9 +1684,12 @@ void TickQuickShot() {
                 // RE6's shot on the leg layer fought the game's actions there (2026-11-10: frozen, looped, player 1 stuck; user: "keep RE6's
                 // animation, just fix it, it is much better for the shotguns"): the game's fire is cut once its shot went (its pump waited for
                 // its own motion there, asked every frame), its turns refused meanwhile (QuickShotRefusesPlayerAction).
+                float dualFire = 0.0f, dualCancel = 0.0f;
+                const uint32_t dual = kRe6ShotMotions && re6Shot ? DualQuickShot(turn, dualFire, dualCancel) : 0;
                 if (const Re6ShotPair* shots = kRe6ShotMotions && re6Shot ? Re6ShotsOf(PlayerHeldItem(p)) : nullptr) {
-                    const Re6Shot& shot = turn ? shots->back : shots->front;
-                    if (EnsurePlayerRequestHook() && PlayShotLayer(p, Re6EvadeMotion(shot.slot))) {
+                    Re6Shot shot = turn ? shots->back : shots->front;
+                    if (dual) shot = { static_cast<uint16_t>(turn ? 19 : 18), dualFire, dualCancel };  // two guns: RE6's TgB E0 / EC
+                    if (EnsurePlayerRequestHook() && PlayShotLayer(p, dual ? dual : Re6EvadeMotion(shot.slot))) {
                         g_shotFireFrame = shot.fire;
                         g_shotCancelFrame = shot.cancel;
                         g_shotTurn = turn;
@@ -1609,6 +1784,115 @@ void TickQuickShot() {
             StopQuickShot();
     }
     fireWas = fire;
+}
+
+// RESIDENT EVIL requiem's quick shot (user, 2026-11-28: "in RE9 the quick shots are not RE6's with a target and an auto aim, just another
+// posture when you fire quickly; it stays while you keep firing, back to the normal aim after more than 4 s without a shot"; and "with the
+// option ticked I cannot fire quickly after the aim's start: something blocks"). RE5 refuses a shot in the aim's raise 0x1B (0.42-0.49 s
+// before 0x1C can fire: the RE6 quick shot's measure): a fire press in the raise, or aim and fire pressed together within the window of
+// "Tir rapide RE6 : viser et tirer ensemble" (its slider, either order), asks the aim 0x1C at once with fire held until the shot went (a
+// tap shoots too), and starts RE9's quick shot posture of the weapon's family (movement.cpp: kept 4 s after each shot).
+// The raise itself is played to its end at once (its layers' frames put at their end: the game goes into its aim 0x1C by itself, its pitch
+// blending of the upper body's layers as usual - user, 2026-11-28, with 0x1C asked over the raise: "Chris aims down in his quick shot, the
+// torso locked down"); 0x1C asked only when the raise is still there 150 ms on. A shot up to 0.45 s after the aim's press counts too, the raise
+// over or not (user: "the quick shot does not start with the M3" - its raise is short, the press came in the aim). From the sheath (the knife
+// aim's key with a gun in it - user: "it must work from the sheath too"): a shot in its draw 0x22 or up to 0.45 s after the key, the draw
+// left to the game (the gun taken from the back), fire held until its shot in the aim 0x23.
+std::atomic<bool> g_re9FireHeld{ false };  // HookQuery: fire answered held until the quick shot's shot
+void TickRe9QuickShot() {
+    static bool fireWas = false, aimWas = false, knifeAimWas = false, forced = false;
+    static DWORD aimPressed = 0, firePressed = 0, knifeAimPressed = 0, asked = 0, sheathPending = 0;
+    const uintptr_t p = actors::InGame() ? actors::Player(0) : 0;
+    uint8_t pad = 0;
+    uint32_t action = 0;
+    if (!p || !actors::OnFoot(p) || !mem::Read(p + 0x2D9C, pad) || !mem::Read(p + 0x10E0, action)) {
+        g_re9FireHeld = false;
+        asked = 0;
+        sheathPending = 0;
+        fireWas = aimWas = knifeAimWas = false;
+        return;
+    }
+    const bool fire = FireHeld(pad);
+    const bool aim = RawHeld(kAimButton, pad) || RawHeld(kAimButton, -1) || PadMaskHas(kPadAimBit);
+    const bool knifeAim =
+        RawHeld(kKnifeAimButton, pad) || RawHeld(kKnifeAimButton, -1) || KnifeAimKeyHeld() || PadMaskHas(kPadKnifeBit);
+    const DWORD now = GetTickCount();
+    const bool fireEdge = fire && !fireWas, aimEdge = aim && !aimWas, knifeAimEdge = knifeAim && !knifeAimWas;
+    fireWas = fire;
+    aimWas = aim;
+    knifeAimWas = knifeAim;
+    if (aimEdge) aimPressed = now ? now : 1;
+    if (fireEdge) firePressed = now ? now : 1;
+    if (knifeAimEdge) knifeAimPressed = now ? now : 1;
+    // Research ("the VZ61 empties its magazine from the sheath"): the game firing on in the sheath's shot 0x27 with the key released.
+    {
+        static DWORD releasedSince = 0;
+        static bool told = false;
+        const bool physical = RawHeld(kFireButton, pad) || RawHeld(kFireButton, -1);
+        if (action != 0x27 || physical) {
+            releasedSince = 0;
+            told = false;
+        } else if (!releasedSince) {
+            releasedSince = now ? now : 1;
+        } else if (!told && now - releasedSince > 300) {
+            told = true;
+            LOG("fire research: the sheath's shot 0x27 goes on 300 ms after fire was released (item %04X)", PlayerHeldItem(p));
+        }
+    }
+    if (asked) {
+        const DWORD since = now - asked;
+        if (action == 0x1E || action == 0x27 || since > 900 || !(action <= 0x09 || (action >= 0x1B && action <= 0x1D) || action == 0x22 || action == 0x23)) {
+            LOG("quick shot RE9: %s (action %X, %u ms%s)", action == 0x1E ? "its shot went" : "no shot", action, since,
+                forced ? ", the aim asked over the raise" : "");
+            asked = 0;
+            g_re9FireHeld = false;
+            return;
+        }
+        if (action == 0x1B) {
+            // The raise to its end: every layer of the game's raise at its last frame.
+            for (uint32_t n = 0; n < 6; ++n) {
+                const uintptr_t record = p + 0x380 + n * 0xE0;
+                uint16_t motion = 0xFFFF;
+                float length = 0.0f;
+                if (mem::Read(record + 4, motion) && motion != 0xFFFF && mem::Read(record + 0x1C, length) && length > 2.0f)
+                    mem::Write(record + 0x18, length - 1.0f);
+            }
+            if (since > 150 && !forced) {
+                forced = true;
+                LOG("quick shot RE9: the raise still there after %u ms: the aim 0x1C asked (%s)", since,
+                    RequestPlayerAction(p, 0x1C) ? "asked" : "refused");
+            }
+        }
+        return;
+    }
+    static const Feature* const windowFeature = Find("player.quick_shot_window");
+    const DWORD window = static_cast<DWORD>(windowFeature ? windowFeature->value : 150.0f);
+    const DWORD quickWindow = std::max<DWORD>(window, 450);
+    if (InventoryClickHeld() || Player1Dying()) return;
+    // The sheath's: its draw is short (8 ms logged, 2026-11-28) and the game fires in it by itself - no fire held (user: "from the sheath it
+    // fired the whole magazine" - not ours, the quick shot had not started), only the posture; the gun is in hand once the draw began
+    // (pending up to 0.4 s).
+    if (knifeAim && ((fireEdge && knifeAimPressed && now - knifeAimPressed <= quickWindow) ||
+                     (knifeAimEdge && firePressed && now - firePressed <= window)))
+        sheathPending = now ? now : 1;
+    if (sheathPending && (now - sheathPending > 400 || !knifeAim)) sheathPending = 0;
+    if (sheathPending && (action == 0x22 || action == 0x23 || action == 0x27) && Re9PostureGun(PlayerHeldItem(p))) {
+        sheathPending = 0;
+        StartRe9QuickPosture();
+        LOG("quick shot RE9: fire with the sheath's aim (action %X, item %04X)", action, PlayerHeldItem(p));
+        return;
+    }
+    const bool together = (fireEdge && aim && aimPressed && now - aimPressed <= quickWindow) ||
+                          (aimEdge && firePressed && now - firePressed <= window);
+    const bool inRaise = fireEdge && aim && action == 0x1B;
+    if (!(together || inRaise) || !aim || !(action <= 0x09 || action == 0x1B || action == 0x1C) || !Re9PostureGun(PlayerHeldItem(p)))
+        return;
+    asked = now ? now : 1;  // (not now | 1: one past now, now - asked wrapped round - "no shot" at once)
+    forced = false;
+    g_re9FireHeld = true;
+    StartRe9QuickPosture();
+    LOG("quick shot RE9: fire %s (action %X, item %04X)%s", inRaise ? "in the aim's raise" : "with the aim", action, PlayerHeldItem(p),
+        action == 0x1C ? "" : ": the raise played to its end");
 }
 
 }  // namespace
@@ -1759,7 +2043,58 @@ void TickPromptIcons() {
     TickMeleeIcon();
 }
 
+// The sheath's firearm in the knife aim's shot 0x27 (user, 2026-11-28: "from the sheath the VZ61 empties its magazine in one shot": logged,
+// the game asked its shot's motions again every 100 ms with the fire key released and none of the trainer's holds on - "fire research"):
+// released, the knife aim's hold 0x23 asked at once (the shot over; held, the automatic weapons fire on). Game thread (the pad queries).
+void SheathGunBurstTick(int pad) {
+    static DWORD releasedSince = 0, lastAsk = 0;
+    const uintptr_t p = actors::InGame() ? actors::Player(0) : 0;
+    uint32_t action = 0;
+    (void)pad;  // (any query: the keyboard's come with pad -1 - its first version waited for a pad's and never ran)
+    static DWORD shotSince = 0;
+    static bool told = false;
+    if (!p || !mem::Read(p + 0x10E0, action) || action != 0x27 || PlayerHeldGrid(p) != 9 || IsKnifeItem(PlayerHeldItem(p))) {
+        releasedSince = 0;
+        shotSince = 0;
+        told = false;
+        return;
+    }
+    uint8_t ownPad = 0;
+    mem::Read(p + 0x2D9C, ownPad);
+    const bool raw = RawHeld(kFireButton, ownPad) || RawHeld(kFireButton, -1), key = FireKeyHeld(), mask = PadMaskHas(0x8000);
+    if (!shotSince) shotSince = GetTickCount() | 1;
+    if (!told && GetTickCount() - shotSince > 400) {
+        told = true;
+        LOG("sheath gun research: its shot 0x27 for 400 ms - fire raw %d, fire key %d, pad mask %d", raw, key, mask);
+    }
+    if (raw || key || mask) {
+        releasedSince = 0;
+        return;
+    }
+    const DWORD now = GetTickCount();
+    if (!releasedSince) {
+        releasedSince = now ? now : 1;
+        return;
+    }
+    if (now - lastAsk < 300) return;  // at once (user, 2026-11-28: "it still fires at least three rounds each time" with 150 ms)
+    lastAsk = now;
+    LOG("sheath gun: fire released, its shot 0x27 ended (item %04X: %s)", PlayerHeldItem(p), RequestPlayerAction(p, 0x23) ? "aim asked" : "refused");
+}
+
+}  // namespace
+// movement.cpp's RE9 axe: the attack (fire) button really held by player 1 (a click: the quick attacks, held: the heavy one).
+bool Player1AttackHeld() {
+    const uintptr_t p = actors::InGame() ? actors::Player(0) : 0;
+    uint8_t pad = 0;
+    if (p) mem::Read(p + 0x2D9C, pad);
+    return RawHeld(kFireButton, pad) || RawHeld(kFireButton, -1) || FireKeyHeld() || PadMaskHas(0x8000);
+}
+namespace {
+
 template <int Q> bool __fastcall HookQuery(void* self, void* edx, int button, int pad) {
+    // The unload begun (2026-11-24: the unloading instance's game-thread ticks put back what its restore had just given back - the chase
+    // rooms' HUD tests 27 ms after, the pad mask call before): the game's own answer, nothing of ours run any more.
+    if (Stopping()) return g_query[Q](self, edx, button, pad);
     RunFakeImpact();
     TickPromptIcons();
     ArmPromptTick();  // parry.cpp: the arm states' prompts (game thread)
@@ -1769,10 +2104,40 @@ template <int Q> bool __fastcall HookQuery(void* self, void* edx, int button, in
     CrankTick();       // crank.cpp: a cranked gate held open (game thread)
     LeverTick();       // levers.cpp: a lever kept down against the clock (game thread)
     BoatTick();        // boat.cpp: the airboat's driver aims (game thread)
+    NewWeaponsGameTick();  // new_weapons.cpp: units of other games' weapons made before the trainer, dressed (game thread)
+    LeonWallRunTick();     // wesker_moves.cpp: the nearest wall for "Esquives de Leon : course murale" (the game's probe: game thread)
+    Re6SlideDownTick();    // wesker_moves.cpp: "Glissade (RE6) : descente des rebords en glissant" (the game's climb-down condition)
     RaftTick();        // raft.cpp: the raft played alone (game thread)
     HeadBlowTick();    // melee_tuning.cpp: a critical's head blow without the game's hit (game thread)
     SheathGunReloadTick();  // inventory.cpp: the reload key in the knife aim reloads the knife slot's gun (game thread)
+    SheathGunBurstTick(pad);  // below: the sheath gun's shot ends with the fire key's release
     EnvExecTick();          // wesker_moves.cpp: the environmental executions' checks (the game's collision probe: game thread)
+    CloseAimGameTick();     // movement.cpp: "Visée de près (RE9)" - a wall or an enemy close ahead (the game's probe: game thread)
+    // Another person's device in local co-op (user, 2026-11-19: "Sheva only goes straight ahead whatever direction I press" - every
+    // rewrite below is player 1's: the RE6 locomotion's forward only, the run toggle, the reload shortcut...): its buttons as they are.
+    const bool keyboardP2 = pad < 0 && g_keyboardP2.load(std::memory_order_relaxed);
+    if ((pad >= 0 && pad != Player1Pad() && Player2Human()) || keyboardP2) {
+        if (Q == 3 && button == kRunButton &&
+            (keyboardP2 ? g_keyboardP2Runs.load(std::memory_order_relaxed) : pad == g_forceRunPad.load(std::memory_order_relaxed)))
+            return true;  // its own run toggle
+        if (Q == 3 && button == kKnifeAimButton && KnifeAimKeyHeldP2()) return true;  // "Viser avec le couteau (touche)" on its device
+        // Its own RE6 locomotion (movement.cpp TickRe6LocomotionP2): any direction reads as forward, as player 1's below (the prompts' reads
+        // and two opposite directions held together keep the real buttons).
+        const int forwardPad = g_forwardPad.load(std::memory_order_relaxed);
+        if (button >= 0x00 && button <= 0x03 && (keyboardP2 ? forwardPad >= 0 : pad == forwardPad)) {
+            const uintptr_t from = reinterpret_cast<uintptr_t>(_ReturnAddress());
+            const bool prompt = from >= reinterpret_cast<uintptr_t>(mem::Rva(0x360000)) && from < reinterpret_cast<uintptr_t>(mem::Rva(0x370000));
+            const bool opposite = prompt || (g_query[3](self, edx, 0x02, pad) && g_query[3](self, edx, 0x03, pad)) ||
+                                  (g_query[3](self, edx, 0x00, pad) && g_query[3](self, edx, 0x01, pad));
+            if (!opposite) {
+                if (button != 0x00) return false;
+                for (int b = 0x00; b <= 0x03; ++b)
+                    if (g_query[Q](self, edx, b, pad)) return true;
+                return false;
+            }
+        }
+        return g_query[Q](self, edx, button, pad);
+    }
     if (button >= 0x00 && button <= kRunButton && QuickShotHoldsPlayer()) return false;  // no move in the RE6 shot
     if (button >= 0x00 && button <= 0x03 && Re6GroundHoldsPlayer()) return false;  // RE6's ground: the crawl only (wesker_moves.cpp)
     // The prompts' own reads get the real buttons (user, 2026-10-24: Wesker's A + D dodge QTE, a type 3 prompt, mostly
@@ -1802,6 +2167,23 @@ template <int Q> bool __fastcall HookQuery(void* self, void* edx, int button, in
         (g_firePromptInAim.load(std::memory_order_relaxed) || g_fireHeldAfterPrompt.load(std::memory_order_relaxed)))
         return false;
     if (Q == 3 && button == kReloadButton && GetTickCount64() < g_reloadUntil.load(std::memory_order_relaxed)) return true;
+    if (Q == 3 && button == kFireButton && g_re9FireHeld.load(std::memory_order_relaxed)) return true;  // RE9's quick shot: until its shot
+    // Research (user, 2026-11-28: "from the sheath the VZ61 empties its magazine in one shot"): who answers the fire held while it is not.
+    if (Q == 3 && button == kFireButton) {
+        const bool re9 = g_re9FireHeld.load(std::memory_order_relaxed);
+        const bool emu = g_emulating.load(std::memory_order_relaxed) || g_knifeKeyEmulating.load(std::memory_order_relaxed);
+        const bool key = FireKeyHeld(), shot = g_shotAim.load(std::memory_order_relaxed);
+        static DWORD logged = 0;
+        const DWORD tick = GetTickCount();
+        if ((re9 || emu || key || shot) && tick - logged > 300 && !g_query[Q](self, edx, button, pad)) {
+            logged = tick;
+            uint32_t action = 0;
+            const uintptr_t p1 = actors::InGame() ? actors::Player(0) : 0;
+            if (p1) mem::Read(p1 + 0x10E0, action);
+            LOG("fire research: fire answered held while released - RE9 quick shot %d, quick knife emulation %d, fire key %d, RE6 shot %d (action %X)",
+                re9, emu, key, shot, action);
+        }
+    }
     // The quick knife on the attack key: the shot wins - a shot under way, or fire held in a mode where fire alone shoots
     // (not "viser et tirer ensemble": there fire alone is no shot; user, 2026-10-27: the knife never came out).
     if (button == kQuickKnifeButton && ShotModeOn() &&
@@ -1824,6 +2206,7 @@ template <int Q> bool __fastcall HookQuery(void* self, void* edx, int button, in
     const bool emulating = g_emulating.load(std::memory_order_relaxed) || g_knifeKeyEmulating.load(std::memory_order_relaxed);
     if (Q == 3 && button == kKnifeAimButton && (KnifeAimKeyHeld() || emulating)) return true;
     if (Q == 3 && button == kFireButton && emulating) return true;
+    if (button == 0x16 && DualHidesInventory()) return false;  // the inventory key splits or joins the dual pistols while aiming
     if (button == kFireButton && FireKeyHeld() &&
         (Q == 3 || (Q == 0 && GetTickCount64() < g_fireKeyEdgeUntil.load(std::memory_order_relaxed))))
         return true;  // "Tirer (touche)"
@@ -1865,6 +2248,9 @@ bool EnsureQueryHooks() {
 // For the parry (parry.cpp): a game button held (query 3, through the hooks so the knife aim key counts), the knife aim
 // key of "Viser avec le couteau (touche)".
 bool GameButtonHeld(int button, int pad) {
+    // The keyboard is player 2's (local co-op): an option's read without a pad index (player 1's) gets nothing (user, 2026-11-20: "Sheva's
+    // left click makes Chris attack"); player 2's reads use its pad index.
+    if (pad < 0 && g_keyboardP2.load(std::memory_order_relaxed)) return false;
     QueryFn query = g_query[3] ? reinterpret_cast<QueryFn>(kHooks[3]) : reinterpret_cast<QueryFn>(mem::Rva(0x39A4D0));
     __try {
         return query(nullptr, nullptr, button, pad);
@@ -1923,6 +2309,11 @@ void CancelQuickKnife() {
     g_knifeKeyEmulating = false;
 }
 void ForceRunHeld(bool on) { g_forceRun.store(on, std::memory_order_relaxed); }
+// Player 2 played by a person (movement.cpp TickToggleRunP2): the run read as held on its own device only (-1: none).
+void ForceRunHeldPad(int pad) { g_forceRunPad.store(pad, std::memory_order_relaxed); }
+void SetKeyboardPlayer2(bool keyboard) { g_keyboardP2.store(keyboard, std::memory_order_relaxed); }
+void SetKeyboardPlayer2Runs(bool runs) { g_keyboardP2Runs.store(runs, std::memory_order_relaxed); }
+void ForceDirectionForwardPad(int pad) { g_forwardPad.store(pad, std::memory_order_relaxed); }
 void ForceDirectionForward(bool on) { g_directionForward.store(on, std::memory_order_relaxed); }
 
 void RegisterQuickKnife() {
@@ -1995,7 +2386,9 @@ void RegisterQuickKnife() {
                   "cette case décoche « Tir sans viser » et « Tir rapide RE6 : viser et tirer ensemble ».\n"
                   "Dégâts d'un tir raté : une valeur de base par type d'arme, puis les vrais dégâts de l'arme dès sa "
                   "première balle qui touche un ennemi (tir mortel compris, hors tir dans la tête), gardés d'une partie à "
-                  "l'autre. Lance-grenades, lance-roquettes, arc et lance-flammes : aucun dégât sur un tir raté.",
+                  "l'autre. Lance-grenades, lance-roquettes, arc et lance-flammes : aucun dégât sur un tir raté.\n"
+                  "Le curseur : l'endurance que retire chaque tir rapide (avec « Endurance » ; aussi pour « Tir rapide RE6 : "
+                  "viser et tirer ensemble »).",
           .category = "Joueur", .kind = Kind::Toggle,
           .set = [](bool on) {
               if (on && (!EnsureQueryHooks() || !EnsureEnemyOnHitHook() || !EnsureEnemyDamageHook() || !EnsurePlayerDamageHook() ||
@@ -2015,7 +2408,15 @@ void RegisterQuickKnife() {
               return true;
           },
           .tick = TickQuickShot,
-          .available = [] { return game::IsSupported(); } });
+          .available = [] { return game::IsSupported(); },
+          .value = 300, .valueMin = 0, .valueMax = 2000, .valueFormat = "Endurance : %.0f pts" });
+    if (Feature* re6Shot = Find("player.quick_shot_re6")) {
+        g_re6ShotCost = re6Shot->value;
+        re6Shot->tick = [re6Shot] {
+            g_re6ShotCost.store(re6Shot->value, std::memory_order_relaxed);
+            TickQuickShot();
+        };
+    }
     Feature& shotWindow = Add({ .id = "player.quick_shot_window", .name = "Tir rapide RE6 : viser et tirer ensemble",
                                 .help = "Le tir rapide façon RE6, mais la touche de tir seule n'en fait plus : viser et "
                                         "tirer presque en même temps (dans un sens ou dans l'autre, l'écart sous la "
@@ -2028,7 +2429,7 @@ void RegisterQuickKnife() {
                                     if (on && (!EnsureQueryHooks() || !EnsureEnemyOnHitHook() || !EnsureEnemyDamageHook() ||
                                                !EnsurePlayerDamageHook()))
                                         return false;
-                                    for (const char* id : { "player.quick_shot", "player.quick_shot_re6" })
+                                    for (const char* id : { "player.quick_shot", "player.quick_shot_re6", "player.re9_quick_shot" })
                                         if (Feature* other = Find(id); on && other && other->enabled) SetEnabled(*other, false);
                                     if (on && !UseAimMarkerCalls(true)) return false;
                                     if (on) EnsureCommonEffectsHook();
@@ -2048,9 +2449,29 @@ void RegisterQuickKnife() {
         Feature* const window = &shotWindow;
         shotWindow.tick = [window] {
             g_shotWindowMs.store(window->value, std::memory_order_relaxed);
+            if (const Feature* re6Shot = Find("player.quick_shot_re6")) g_re6ShotCost.store(re6Shot->value, std::memory_order_relaxed);
             TickQuickShot();
         };
     }
+    // RESIDENT EVIL requiem's quick shot (user, 2026-11-28: "a RE9 quick shot option: ticking it unticks RE6's aim + fire quick shot, the same
+    // timing"): a shot within 0.4 s of the aim's start plays RE9's quick-aim posture of the weapon's family (movement.cpp, re9_aim_<family>.lmt
+    // slot 18 = its 1040_Hold_Loop_L0), each next shot in it keeping it 1.3 s, then the normal aim.
+    Add({ .id = "player.re9_quick_shot", .name = "Quick shot (RE9)",
+          .help = "Comme dans Resident Evil Requiem : tirer pendant que Chris lève son arme (ou viser et tirer ensemble, dans la fenêtre "
+                  "de « Tir rapide RE6 : viser et tirer ensemble ») tire tout de suite et le fait passer dans la posture de tir rapide de "
+                  "Leon pour son type d'arme (pistolets et magnums, pistolets mitrailleurs, fusils d'assaut, fusils à pompe). Il la garde "
+                  "tant qu'il continue de tirer, puis revient à sa visée normale après 4 secondes sans tir. Pas de cible ni de visée "
+                  "automatique. Cocher cette case décoche « Tir rapide RE6 : viser et tirer ensemble », et inversement.",
+          .category = "Joueur", .kind = Kind::Toggle,
+          .set = [](bool on) {
+              if (on && (!EnsurePlayerShotHooks() || !EnsureQueryHooks())) return false;
+              if (Feature* other = Find("player.quick_shot_window"); on && other && other->enabled) SetEnabled(*other, false);
+              SetRe9QuickShot(on);
+              if (!on) g_re9FireHeld = false;
+              return true;
+          },
+          .tick = TickRe9QuickShot,
+          .available = [] { return game::IsSupported(); } });
     Add({ .id = "player.quick_shot_state", .name = "État de l'ennemi touché (tir rapide RE6)",
           .help = "Le prompt de corps à corps ouvert sur le Majini touché par le tir rapide façon RE6.",
           .category = "Joueur", .kind = Kind::Choice,
@@ -2264,10 +2685,35 @@ void RegisterQuickKnife() {
                   "de tir et le jeu les accepte avec elle (plus avec le bouton d'action) ; au clavier ils affichent la "
                   "touche de tir (clic gauche) et elle les lance. Le tir sans viser et le tir rapide RE6 ne partent pas "
                   "tant qu'un prompt de corps à corps est affiché. En visant aussi (arme ou couteau), le prompt passe avant "
-                  "le tir : la touche de tir le lance, sans tirer ni donner de coup de couteau.",
+                  "le tir : la touche de tir le lance, sans tirer ni donner de coup de couteau. Les prompts de corps à corps "
+                  "s'affichent à côté des autres (grimper, descendre, ramasser...), comme dans RE6 : la touche choisit.",
           .category = "Mêlée", .kind = Kind::Toggle,
           .set = [](bool on) {
-              if (on && (!EnsureGlyphHook() || !EnsureQueryHooks())) return false;  // the query hooks: boss prompts
+              if (on && (!EnsureGlyphHook() || !EnsureQueryHooks() || !EnsurePromptPressHook())) return false;  // query: boss prompts; the offer
+              // The first melee prompt's exclusivity lifted (MeleePromptOffered): jne -> jmp over its "all keys held" at VA 0x7649CB.
+              static mem::Patch* beside = nullptr;
+              if (!beside) {
+                  uint8_t* const site = mem::Rva(0x3649CB);
+                  static const uint8_t kExpected[] = { 0x75, 0x0A, 0xC7, 0x83, 0xCC, 0x02 };
+                  if (mem::IsGameCode(site, sizeof(kExpected)) && std::memcmp(site, kExpected, sizeof(kExpected)) == 0)
+                      beside = new mem::Patch("melee prompts beside the others", site, { 0x75, 0x0A }, { 0xEB, 0x0A });
+                  else
+                      LOG("melee on fire: unexpected bytes at the melee prompts' exclusivity %s", mem::Hex(site, sizeof(kExpected)).c_str());
+              }
+              if (beside) on ? beside->Apply() : beside->Restore();
+              // The Ground's prompt (kind 0x1B, ours too) in the aim (user, 2026-11-17: "the Ground prompt does not show when I aim, with the
+              // knife for instance: with the weapons in the sheath I cannot do knife Grounds"): the offer refuses a kind above 0x1A in the aim
+              // (P+0x2D7C bits 2 / 3, VA 0x764847 cmp ecx, 0x1A): 0x1B let through.
+              static mem::Patch* groundInAim = nullptr;
+              if (!groundInAim) {
+                  uint8_t* const site = mem::Rva(0x364847);
+                  static const uint8_t kExpected[] = { 0x83, 0xF9, 0x1A, 0x76, 0x09, 0x83, 0xF9, 0x3C };
+                  if (mem::IsGameCode(site, sizeof(kExpected)) && std::memcmp(site, kExpected, sizeof(kExpected)) == 0)
+                      groundInAim = new mem::Patch("Ground prompts in the aim", site + 2, { 0x1A }, { 0x1B });
+                  else
+                      LOG("melee on fire: unexpected bytes at the aim's prompt kinds %s", mem::Hex(site, sizeof(kExpected)).c_str());
+              }
+              if (groundInAim) on ? groundInAim->Apply() : groundInAim->Restore();
               g_meleeOnFire = on;
               if (!on) g_meleeKeyboardIcon = false;
               return true;
@@ -2294,5 +2740,10 @@ void RegisterQuickKnife() {
               return true;
           },
           .available = [] { return game::IsSupported(); } });
+}
+// gun_finisher.cpp: a body shot's damage with that weapon - player 1's last non-lethal hit with it (quick_shot_damage.ini), else its type's.
+int GunShotDamage(uint16_t item) {
+    LoadBulletDamage();
+    return BulletDamage(item);
 }
 }  // namespace features

@@ -34,9 +34,11 @@
 namespace features {
 bool EnsureEnemyActionHook();          // action_log.cpp: the enemies' RequestAction core (calls OnEnemyGrabRequest)
 bool EnsureEnemyOnHitHook();           // knife.cpp: enemy OnHit (calls GrabKeepsHolder)
+bool PlagaParryRefusesClaim();         // wesker_moves.cpp: a plaga's bite just parried (0.5 s)
 uintptr_t HitAttacker(uintptr_t hit);  // parry.cpp
 bool PlayerInvincible(int index);      // player.cpp
 bool WeskerMoveInvulnerable(uintptr_t player);  // wesker_moves.cpp
+bool NativeMoveVulnerable(uintptr_t p, uint32_t action);  // swaps.cpp: a game move with its "Sans invincibilité" box ticked
 bool ParryGrab(uintptr_t enemy);       // parry.cpp: an easier grab parried (the parry window open)
 bool AutoAnswerGrab(uintptr_t enemy);  // perfect_dodge.cpp: the automatic parry's window, or an automatic dodge asked
 bool AutoDodgeHolds();                 // perfect_dodge.cpp: an automatic dodge asked, not started yet
@@ -109,12 +111,14 @@ bool DamageShapesArmed(uintptr_t player) {
     return !any;
 }
 
-// Player 1 in a melee move or a dodge.
+// Player 1 in a melee move or a dodge. A game move whose free melee table "Sans invincibilité" box is ticked for how it started: grabbable
+// (user, 2026-11-12; the game's own moves keep his hurt shapes on - recorded on its Ground - this grab refusal is the trainer's).
 bool InMoveOrDodge(uintptr_t p1) {
     uint32_t action = 0;
     if (!mem::Read(p1 + 0x10E0, action)) return false;
-    return (action >= 0x30 && action <= 0x4D) || action == 0x6F || action == 0xAC || action == 0xAD ||
-           (action >= 0x50 && action <= 0x55);
+    const bool melee = (action >= 0x30 && action <= 0x4D) || action == 0x6F || action == 0xAC || action == 0xAD;
+    if (melee && NativeMoveVulnerable(p1, action)) return false;
+    return melee || (action >= 0x50 && action <= 0x55);
 }
 
 bool Player1Ungrabbable(uintptr_t p1) {
@@ -171,6 +175,9 @@ bool Decide(int which, void* ai, void* edx) {
     if (!p1 || !mem::Read(brain + 0x280, enemy) || !enemy || !mem::Read(brain + 0x2C, target) || target != p1 ||
         Contact(enemy) || !InReach(enemy, p1))
         return original(ai, edx);
+    // Never a Majini with its plaga out (it has no grab of its own; user, 2026-11-16: one grabbed him with "the arms it does not have").
+    uintptr_t parasite = 0;
+    if (mem::Read(enemy + 0x1F9C, parasite) && parasite) return original(ai, edx);
     // An invincible player 1 is never touched (his hit shapes are hidden from the enemies): no contact given either
     // (user, 2026-10-22: Majini grabbed him through "Invincible"). He still parries or dodges the grab (user,
     // 2026-10-30: invincible with the automatic dodges, the parries no longer came): no attack shape to see there.
@@ -222,6 +229,28 @@ bool EnsureCanGrabHook() {
     return hooked;
 }
 
+// The grab manager's claim itself (RVA 0x3AEE90, thiscall(target) ret 4: marks it held, P+0x18DC bit 0): refused on player 1 for 0.5 s
+// after a knife parry of a plaga's bite (user, 2026-11-16: "Chris's move is still cut sometimes" - parried at the bite's frame 50, player
+// 1 was held 0x80000000 in the same update without any request of his: the bite's catch claims him through here).
+using ClaimHookFn = bool(__fastcall*)(void* manager, void* edx, uintptr_t target);
+ClaimHookFn g_claim = nullptr;
+
+bool __fastcall HookClaim(void* manager, void* edx, uintptr_t target) {
+    if (target && target == actors::Player(0) && PlagaParryRefusesClaim()) return false;
+    return g_claim(manager, edx, target);
+}
+
+bool EnsureClaimHook() {
+    static bool hooked = false;
+    if (!hooked) {
+        // push esi; mov esi, [esp + 8]; test esi, esi
+        const uint8_t prologue[] = { 0x56, 0x8B, 0x74, 0x24, 0x08, 0x85, 0xF6 };
+        hooked = InstallHook(0x3AEE90, prologue, sizeof(prologue), reinterpret_cast<void*>(&HookClaim), reinterpret_cast<void**>(&g_claim),
+                             "grab claim");
+    }
+    return hooked;
+}
+
 bool EnsureDecideHooks() {
     static bool hooked = false;
     if (!hooked) {
@@ -238,7 +267,10 @@ bool EnsureDecideHooks() {
 }  // namespace
 
 // wesker_moves.cpp: no grab on player 1 during its moves.
-bool EnsureGrabRefusalHook() { return EnsureCanGrabHook(); }
+bool EnsureGrabRefusalHook() {
+    const bool claim = EnsureClaimHook();
+    return EnsureCanGrabHook() && claim;
+}
 
 // From the enemies' OnHit (knife.cpp), before it: true = the hit is ignored.
 bool GrabKeepsHolder(uintptr_t enemy, void* hit) {

@@ -10,6 +10,9 @@
 #include "common/log.hpp"
 #include "common/mem.hpp"
 #include "features/melee_tuning.hpp"
+#include "features/settings_rows.hpp"
+#include "features/re6_chars.hpp"
+#include "ui/sliders.hpp"
 
 #include <windows.h>
 #include <MinHook.h>
@@ -27,19 +30,37 @@
 
 namespace features {
 bool StaminaAllows();  // stamina.cpp: the red arc not filling
+bool StaminaAllowsRe6Dodge();  // stamina.cpp: RE6's dodges, refused while the red arc fills only in strict mode
 void StaminaSpend();   // stamina.cpp: a free melee move or dodge started
 void StaminaSpendDodge(float cost);  // stamina.cpp: a dodge started (its option's cost, "Endurance stricte")
+bool StaminaAllowsP2();              // stamina.cpp: player 2's red arc not filling
+void StaminaSpendDodgeP2(float cost);  // stamina.cpp: player 2's dodge's cost ("Endurance stricte")
+void StaminaSpendCost(float cost);   // stamina.cpp: a move's own cost (the free melee table's)
+std::string Player1NativeMoveId(uintptr_t p, uint32_t action);  // below: the free melee move player 1's action plays
+void NoteGunShotSound(uintptr_t unit, uint32_t id);  // gun_finisher.cpp: the gun in player 1's hand, its shot's sounds
+// The last dodge asked (0x50 in place, 0x51-0x54 rolls), its style (-1: the game's fixed dodge keys), aimed or not, and when
+// (perfect_dodge.cpp: RE3's perfect dodge over a perfect one in place or of the "Dodge step" style).
+std::atomic<uint8_t> g_lastDodgeKind{ 0 };
+std::atomic<int> g_lastDodgeStyle{ -1 };
+std::atomic<bool> g_lastDodgeAim{ false };
+std::atomic<DWORD> g_lastDodgeKindTick{ 0 };
 
 bool MotionLogEnabled();
 void LogMotion(void* self, uint32_t layer, uint32_t motion, uintptr_t caller);
 bool EnsureSetMotionHook();
 bool GameButtonHeld(int button, int pad);  // quick_knife.cpp
+bool RawButtonHeld(int button, int pad);   // quick_knife.cpp: as the player really holds it
+void Player2Direction(float& forward, float& left);  // movement.cpp: the direction held on player 2's own device
 int Player1Pad();  // movement.cpp: the pad index player 1's buttons are read with
 bool EnsurePlayerRequestHook();            // action_log.cpp
 bool EnsurePlayerVoiceHook();              // player.cpp: Player::PlayVoice
 bool EnsureGrabRefusalHook();              // grabs.cpp: no grab on player 1 during a move
 bool EnsurePlayerContactHook();            // player.cpp: cObjAdj contacts
 uint32_t WeskerMoveMotion(uintptr_t unit, uint32_t layer, uint32_t motion);  // wesker_moves.cpp
+uint32_t Re6SlideDownMotion(uintptr_t unit, uint32_t layer, uint32_t motion);  // wesker_moves.cpp: RE6's slide down a ledge
+uint32_t NdesuGiganteMotion(uintptr_t self, uint32_t layer, uint32_t motion);  // ndesu_foot.cpp: the Gigante's attacks on the Ndesu
+void PlagaBiteBlend(uintptr_t unit, uint32_t layer, uint32_t motion, uint32_t& blend);  // wesker_moves.cpp
+void DogReleaseBlend(uintptr_t unit, uint32_t layer, uint32_t motion, uint32_t& blend);  // wesker_moves.cpp
 uint32_t ObstacleClimbMotion(uintptr_t unit, uint32_t layer, uint32_t motion);  // obstacle_climb.cpp
 uint32_t JillDownMotion(uintptr_t unit, uint32_t layer, uint32_t motion);    // wesker_boss.cpp: Jill kept down
 uint32_t InvisibleHolderMotion(uintptr_t unit, uint32_t layer, uint32_t motion);  // action_log.cpp: Wesker kneels
@@ -57,17 +78,30 @@ bool StartRe6AimSlide();  // wesker_moves.cpp
 bool Player1SprintKeyHeld();  // movement.cpp: the run key really held
 bool Re6OnGround();       // wesker_moves.cpp: RE6's ground: no trainer move
 bool StartDodgeMove(const char* id);                                         // wesker_moves.cpp: a free melee move by id
+bool LeonWallRunMove(uintptr_t p, const char*& move);  // wesker_moves.cpp: a Leon-style dodge near a wall: the wall run
 bool Re6Ducked();                         // wesker_moves.cpp: in "Se baisser en visant (pose figée)"'s frozen duck
 void SetSlideState(bool staggered, int state);  // wesker_moves.cpp: the slide's blow, the Majini's reaction (ForceMajiniState)
 void SetRe6MeleeChoice(int kind, int index, int value);  // wesker_moves.cpp: the RE6 melee's per-character choices
 bool StartDodgeFromDuck(const char* id);  // wesker_moves.cpp: the duck left for that dodge move (nullptr: only left)
 bool Player1MovePlaying();                                                   // wesker_moves.cpp: a move of his playing
+bool CutKnifeRepair(const char* by);                                         // wesker_moves.cpp: the knife repair's sharpening cut
+float KnifeRepairProgress();                                                 // wesker_moves.cpp: its part played, -1 when it does not play
 void DrawMeleeTable(const std::string& category);                            // melee_tuning.cpp: a free melee sub-tab
 void NoteDodgeStarted();                                                     // perfect_dodge.cpp: its window opens
 bool DyingActionsAllowed();                                                  // dying.cpp: "Actions en étant mourant"
 uint32_t Re6SprintRemap(uintptr_t unit, uint32_t layer, uint32_t motion);    // re6_motions.cpp
 uint32_t Re6GroundMotion(uintptr_t unit, uint32_t layer, uint32_t motion, uint32_t& start);  // wesker_moves.cpp
+uint32_t Re4rCrouchRemap(uintptr_t unit, uint32_t layer, uint32_t motion, uint32_t& blend);  // wesker_moves.cpp: the crouched walk's motions
+uint32_t TacticalReloadLayer(uintptr_t unit, uint32_t layer, uint32_t motion, uint32_t& speed);  // shell_reload.cpp: a tactical reload's
+void WalkPhaseStart(uintptr_t unit, uint32_t layer, uint32_t motion, uint32_t& start);  // movement.cpp: the game's walk at the legs' step
+bool CrouchWalking();                                                        // wesker_moves.cpp
+bool LegMirrorFlipped();                                                     // movement.cpp: the ground legs mirrored on top
+bool CrouchLegsResearch();                                                   // wesker_moves.cpp: ducked in RE4 remake's crouch
+bool OwnSetMotionCall();                                                     // movement.cpp: our own SetMotion call
+bool LegBlendHeld();                                                         // movement.cpp: a long blend of the leg layer running
+uint32_t DualLayerMotion(uintptr_t unit, uint32_t layer, uint32_t asked, uint32_t motion, uint32_t& start);  // dual_pistols.cpp
 uint32_t LowReadyLayerMotion(uintptr_t unit, uint32_t layer, uint32_t motion, uint32_t& start, uint32_t& speed, uint32_t& mode);  // movement.cpp
+uint32_t Re9PostureLayerMotion(uintptr_t unit, uint32_t layer, uint32_t motion, uint32_t& start, uint32_t& speed, uint32_t& mode);  // movement.cpp
 void NoteMotionStart(uintptr_t unit);                                         // time_speed.cpp: layer 0 starts
 void LogBossMotion(void* self, uint32_t layer, uint32_t motion);              // action_log.cpp: Jill / Wesker research
 void Player1BodyDirection(float& forward, float& left);                      // movement.cpp: held, relative to his body
@@ -197,9 +231,211 @@ const Action kActions[] = {
     { "Ada RE6 Leg Back", 0x00, 144 },
     { "Chris RE6 Leg Back", 0x00, 153 },  // n° 46, AcA 80 with em1000CoC 80 (user, 2026-11-10)
     { "RE6 Contre au couteau", 0x00, 154 }, { "RE6 Égorgement au couteau", 0x00, 155 },  // AcA 5A / 5C with their J'avo sides
+    // Leon's kicks of RE9 / RE4 remake, one row per stagger playing one of its animations at random (user, 2026-11-27: "in the melee swap I
+    // can swap the head flash with Leon's head blow and get several random animations"; kCombat 282 / 286 / 290 / 296, asserted there).
+    { "Leon RE9 Coup (ennemi étourdi à la tête)", 0x00, 282 }, { "Leon RE9 Coup (ennemi étourdi aux jambes)", 0x00, 286 },
+    { "Leon RE4 Remake Coup (ennemi étourdi à la tête)", 0x00, 290 }, { "Leon RE4 Remake Coup (ennemi étourdi aux jambes)", 0x00, 296 },
+    // Chris's mixes (user, 2026-11-27), each one of its blows at random (kCombat 303 / 308).
+    { "Chris RE5 Coup (ennemi étourdi à la tête, au hasard)", 0x00, 303 }, { "Chris RE5 Coup (ennemi étourdi aux jambes, au hasard)", 0x00, 308 },
+    // Ada's RE4 remake blows, the same way (user, 2026-12-01; kCombat 313 / 316, asserted there).
+    { "Ada RE4 Remake Coup (ennemi étourdi à la tête)", 0x00, 313 }, { "Ada RE4 Remake Coup (ennemi étourdi aux jambes)", 0x00, 316 },
 };
 constexpr int kThrowCombat = 5;
 constexpr uint8_t kThrowMarker = 0x00;
+
+// The free melee's moves the list above lacked (user, 2026-11-29: "the melee swap misses many moves, none of RE4 nor RE4 Remake, surely
+// others: add the free melee's, named character, game, move"): trainer moves by their free melee id (wesker_moves.cpp CombatMoveIndex),
+// played through the marker action as the others. After kActions in the choices (the slots' saved choices are indices: new ones at the
+// end). Not the Dodge sub-tab's moves.
+struct ExtraAction {
+    const char* name;
+    const char* move;
+    // Kept in the list (the saved choices are indices) but not shown (user, 2026-11-29: "you can remove every kind of parry and
+    // grab escape").
+    bool hidden = false;
+};
+const ExtraAction kExtraActions[] = {
+    { "Leon RE4 Coup de pied circulaire", "melee.free_leon_roundhouse" },
+    { "Leon RE4 Coup de pied sur un ennemi à genoux", "melee.free_leon_kick_kneeling" },
+    { "Leon RE4 Coup de pied haut", "melee.free_leon_front_kick" },
+    { "Leon RE4 Coup de pied sauté", "melee.free_leon_jump_kick" },
+    { "Leon RE4 Suplex", "melee.free_leon_suplex" },
+    { "Leon RE4 Libération de face", "melee.free_leon_escape_front", true },
+    { "Wesker RE4 Coup de paume", "melee.free_wesker4_palm" },
+    { "HUNK RE4 Brise-nuque", "melee.free_hunk_neck_break" },
+    { "HUNK RE4 Coup de pied", "melee.free_hunk_kick" },
+    { "Krauser RE4 Double coup de pied", "melee.free_krauser_double_kick" },
+    { "Krauser RE4 Coup de genou", "melee.free_krauser_knee" },
+    { "Leon RE4 Remake Coup de pied après la parade A", "melee.free_leon_r_kick_a" },
+    { "Leon RE4 Remake Coup de pied après la parade B", "melee.free_leon_r_kick_b" },
+    { "Leon RE4 Remake Coup de pied après la parade C", "melee.free_leon_r_kick_c" },
+    { "Leon RE4 Remake Suplex", "melee.free_leon_r_suplex" },
+    { "Leon RE4 Remake Libération au couteau", "melee.free_leon_r_escape_knife", true },
+    { "Leon RE4 Remake Libération au couteau contre Mendez", "melee.free_leon_r_escape_knife_mendez", true },
+    { "Leon RE4 Remake Libération au couteau contre un chien", "melee.free_leon_r_escape_knife_dog", true },
+    { "Leon RE4 Remake Libération de dos A", "melee.free_leon_r_escape_back", true },
+    { "Leon RE4 Remake Libération de dos B", "melee.free_leon_r_escape_back_b", true },
+    { "Leon RE4 Remake Finisher de face au couteau", "melee.free_leon_r_decap_front" },
+    { "Leon RE4 Remake Finisher de dos au couteau", "melee.free_leon_r_decap_back" },
+    { "Leon RE4 Remake Finisher de face au couteau, ennemi à genoux", "melee.free_leon_r_decap_front_kneel" },
+    { "Leon RE4 Remake Finisher de dos au couteau, ennemi à genoux", "melee.free_leon_r_decap_back_kneel" },
+    { "Leon RE4 Remake Ground au couteau", "melee.free_leon_r_decap_ground" },
+    { "Leon RE4 Remake Parade au couteau (test)", "melee.free_leon_r_parry", true },
+    { "Leon RE4 Remake Parade parfaite (test)", "melee.free_leon_r_parry_just", true },
+    { "Leon RE4 Remake Parade, couteau dégainé (test)", "melee.free_leon_r_parry_draw", true },
+    { "Leon RE4 Remake Parade à gauche (test)", "melee.free_leon_r_parry_left", true },
+    { "Leon RE4 Remake Parade à droite (test)", "melee.free_leon_r_parry_right", true },
+    { "Leon RE4 Remake Parade ratée (test)", "melee.free_leon_r_parry_lose", true },
+    { "Leon RE4 Remake Libération au couteau mortelle, seule (test)", "melee.free_leon_r_escape_kill", true },
+    { "Leon RE4 Remake Saisie parée, seule (test)", "melee.free_leon_r_grab_parry", true },
+    { "Leon RE4 Remake Saisie parée B, seule (test)", "melee.free_leon_r_grab_parry_b", true },
+    { "Leon RE4 Remake Mise à mort au couteau, seule (test)", "melee.free_leon_r_knife_kill" },
+    { "Leon RE4 Remake Exécution furtive, seule (test)", "melee.free_leon_r_stealth_kill" },
+    { "Leon RE4 Remake Achèvement au couteau d'un ennemi à genoux, seul (test)", "melee.free_leon_r_kneel_finisher" },
+    { "Leon RE4 Remake Libération sans couteau, seule (test)", "melee.free_leon_r_escape", true },
+    { "Josh RE5 Projection (Finisher Front)", "melee.free_josh_counter" },
+    { N_("Chris RE5 1er coup de son combo contre Wesker"), "melee.free_chris_wesker_combo_1" },  // the RE5 combo's first (2026-12-01)
+    { "Chris RE6 1er coup de sa série", "melee.free_re6_chris_combo1" },
+    { "Chris RE6 2e coup de sa série", "melee.free_re6_chris_combo2" },
+    { "Chris RE6 Contre", "melee.free_re6_counter_chris", true },
+    { "Chris RE6 Tir rapide au couteau", "melee.free_re6_chris_knife_quick_shot" },
+    { "Chris RE6 Tir rapide au couteau vers l'arrière", "melee.free_re6_chris_knife_quick_shot_back" },
+    { "Leon RE6 1er coup de sa série", "melee.free_re6_leon_combo1" },
+    { "Leon RE6 2e coup de sa série", "melee.free_re6_leon_combo2" },
+    { "Leon RE6 Contre", "melee.free_re6_counter_leon", true },
+    { "Helena RE6 1er coup de sa série", "melee.free_re6_helena_combo1" },
+    { "Helena RE6 2e coup de sa série", "melee.free_re6_helena_combo2" },
+    { "Piers RE6 Contre", "melee.free_re6_counter_piers", true },
+    { "Jake RE6 1er coup de sa série", "melee.free_re6_jake_combo1" },
+    { "Jake RE6 2e coup de sa série", "melee.free_re6_jake_combo2" },
+    { "Jake RE6 Contre", "melee.free_re6_counter_jake", true },
+    { "Sherry RE6 1er coup de sa série", "melee.free_re6_common_x41_1" },
+    { "Sherry RE6 2e coup de sa série", "melee.free_re6_common_x41_2" },
+    { "Ada RE6 Contre", "melee.free_re6_counter_ada", true },
+    { "RE6 1er coup avec une arme à deux mains", "melee.free_re6_common_long1" },
+    { "RE6 2e coup avec une arme à deux mains", "melee.free_re6_common_long2" },
+    { "RE6 Coup d'épaule en sprint", "melee.free_re6_common_shoulder" },
+    { "RE6 Coup de pied sauté en sprint", "melee.free_re6_common_jump_kick" },
+    { "RE6 Coup de genou sauté en sprint", "melee.free_re6_common_sprint_var" },
+    { "RE6 Coup de coude arrière", "melee.free_re6_common_elbow" },
+    { "RE6 Coup de coude arrière, variante", "melee.free_re6_common_elbow_var" },
+    { "RE6 Coup sans endurance", "melee.free_re6_common_tired" },
+    { "RE6 Coup de crosse sur une caisse en hauteur", "melee.free_re6_common_crate_high" },
+    { "RE6 Coup sur une caisse au sol", "melee.free_re6_common_crate_low" },
+    { "RE6 Contre (ennemis qui sautent)", "melee.free_re6_counter_leap", true },
+    { "RE6 Contre avec une arme à deux mains (ennemis qui sautent)", "melee.free_re6_counter_leap_long", true },
+    { "RE6 Contre à la baïonnette", "melee.free_re6_counter_bayonet", true },
+    { "RE6 Balayage contre les saisies", "melee.free_re6_counter_sweep", true },
+    { "RE6 Désarmement à la machette", "melee.free_re6_common_machete_counter", true },
+    { "RE6 Contre de l'arme à feu", "melee.free_re6_common_gun_counter", true },
+    { "RE6 Contre contre massue, clé ou hache 1", "melee.free_re6_common_club_counter_1", true },
+    { "RE6 Contre contre massue, clé ou hache 2", "melee.free_re6_common_club_counter_2", true },
+    { "RE6 Vol d'arme", "melee.free_re6_common_weapon_steal" },
+    { "RE6 Exécution contre un mur", "melee.free_re6_common_env_wall" },
+    { "RE6 Exécution contre une barrière, de côté", "melee.free_re6_common_env_table_side" },
+    { "RE6 Exécution contre une table ou une barrière, de face", "melee.free_re6_common_env_table_front" },
+    { "RE6 Exécution par le dessous, ennemi de face", "melee.free_re6_common_env_below_facing" },
+    { "RE6 Exécution par le dessous, ennemi de dos", "melee.free_re6_common_env_below_behind" },
+    { "RE6 Exécution par le dessus, ennemi de face", "melee.free_re6_common_env_above_facing" },
+    { "RE6 Exécution par le dessus, ennemi de dos", "melee.free_re6_common_env_above_behind" },
+    { "RE6 Coup de pied dans le vide", "melee.free_re6_common_ledge_kick" },
+    { "RE6 Par-dessus la barrière dans le vide, ennemi de dos", "melee.free_re6_common_env_barrier_behind" },
+    { "RE6 Par-dessus la barrière dans le vide, ennemi de face", "melee.free_re6_common_env_barrier_facing" },
+    { "Leon RE9 Coup de pied en course", "melee.free_re9_dash_kick" },
+    { "Leon RE9 Gun Finisher au pistolet", "melee.free_re9_gun_handgun" },
+    { "Leon RE9 Gun Finisher à deux mains", "melee.free_re9_gun_two_handed" },
+    { "Leon RE9 Gun Finisher au magnum", "melee.free_re9_gun_magnum" },
+    { "Leon RE9 Contre à la hache", "melee.free_re9_axe_parry", true },
+    { "Leon RE9 Finisher de face à la hache", "melee.free_re9_axe_fin_front" },
+    { "Leon RE9 Finisher de dos à la hache", "melee.free_re9_axe_fin_back" },
+    { "Leon RE9 Finisher de face à la hache, ennemi à genoux", "melee.free_re9_axe_fin_front_kneel" },
+    { "Leon RE9 Finisher de dos à la hache, ennemi à genoux", "melee.free_re9_axe_fin_back_kneel" },
+    { "Leon RE9 Ground à la hache", "melee.free_re9_axe_ground" },
+    { "Leon RE9 Leg Back à la hache", "melee.free_re9_axe_leg_back" },
+    { "Leon RE9 Désaisie à la hache", "melee.free_re9_axe_escape", true },
+    // The dodges (user, 2026-11-29: "the dodges yes"), not the crouch / stand poses.
+    { "Leon RE4 Plongeon latéral", "melee.free_leon_dodge_dive" },
+    { "Leon RE4 Saut arrière", "melee.free_leon_dodge_handspring" },
+    { "Leon RE4 Plongée des lasers", "melee.free_leon_dodge_laser" },
+    { "Leon RE4 Roulade avant", "melee.free_leon_dodge_roll_b" },
+    { "Leon RE4 Course murale", "melee.free_leon_dodge_wall_run" },
+    { "Jill RE5 Pose de garde", "melee.free_jill2_guard_pose" },
+    { "RE6 Esquive sur place", "melee.free_re6_dodge_duck" },
+    { "RE6 Esquive avant", "melee.free_re6_dodge_forward" },
+    { "RE6 Esquive arrière", "melee.free_re6_dodge_back" },
+    { "RE6 Esquive gauche", "melee.free_re6_dodge_left" },
+    { "RE6 Esquive droite", "melee.free_re6_dodge_right" },
+    { "RE6 Glissade", "melee.free_re6_slide" },
+    { "RE6 Demi-tour en glissade", "melee.free_re6_slide_turn" },
+    { "RE6 Relevé sur place", "melee.free_re6_getup" },
+    { "RE6 Relevé après glissade", "melee.free_re6_getup_slide" },
+    { "RE6 Relevé avant", "melee.free_re6_getup_forward" },
+    { "RE6 Relevé gauche", "melee.free_re6_getup_left" },
+    { "RE6 Relevé droite", "melee.free_re6_getup_right" },
+    { "RE6 Relevé arrière gauche", "melee.free_re6_getup_back_left" },
+    { "RE6 Relevé arrière droite", "melee.free_re6_getup_back_right" },
+    { "RE6 Relevé de l'esquive sur place", "melee.free_re6_rise" },
+    { "RE6 Roulade au sol gauche", "melee.free_re6_ground_roll_left" },
+    { "RE6 Roulade au sol droite", "melee.free_re6_ground_roll_right" },
+    { "RE6 Roulade arrière de relevé", "melee.free_re6_ground_back_roll" },
+    { "RE6 Dash arrière au sol", "melee.free_re6_ground_back_dash" },
+    { "Jill RE3 Remake Esquive avant", "melee.free_re3_dodge_forward" },
+    { "Jill RE3 Remake Esquive arrière", "melee.free_re3_dodge_back" },
+    { "Jill RE3 Remake Esquive gauche", "melee.free_re3_dodge_left" },
+    { "Jill RE3 Remake Esquive droite", "melee.free_re3_dodge_right" },
+    { "Jill RE3 Remake Esquive avant en visant", "melee.free_re3_aim_dodge_forward" },
+    { "Jill RE3 Remake Esquive arrière en visant", "melee.free_re3_aim_dodge_back" },
+    { "Jill RE3 Remake Esquive gauche en visant", "melee.free_re3_aim_dodge_left" },
+    { "Jill RE3 Remake Esquive droite en visant", "melee.free_re3_aim_dodge_right" },
+    { "Jill RE3 Remake Esquive parfaite avant", "melee.free_re3_perfect_forward" },
+    { "Jill RE3 Remake Esquive parfaite arrière", "melee.free_re3_perfect_back" },
+    { "Jill RE3 Remake Esquive parfaite gauche", "melee.free_re3_perfect_left" },
+    { "Jill RE3 Remake Esquive parfaite droite", "melee.free_re3_perfect_right" },
+    { "Jill RE3 Remake Esquive parfaite avant en visant", "melee.free_re3_aim_perfect_forward" },
+    { "Jill RE3 Remake Esquive parfaite arrière en visant", "melee.free_re3_aim_perfect_back" },
+    { "Jill RE3 Remake Esquive parfaite gauche en visant", "melee.free_re3_aim_perfect_left" },
+    { "Jill RE3 Remake Esquive parfaite droite en visant", "melee.free_re3_aim_perfect_right" },
+    { "Ada RE4 Remake Leg Back", "melee.free_ada_r_leg_back" },
+    // The RE5 combos' blows (user, 2026-12-01: Chris's / Sheva's four on Wesker, wesker_moves.cpp kRe6Combo 6 / 7).
+    { N_("Chris RE5 2e coup de son combo contre Wesker"), "melee.free_chris_re5_combo2" },
+    { N_("Chris RE5 3e coup de son combo contre Wesker"), "melee.free_chris_re5_combo3" },
+    { N_("Chris RE5 4e coup de son combo contre Wesker"), "melee.free_chris_re5_combo4" },
+    { N_("Chris RE5 5e coup de son combo contre Wesker"), "melee.free_chris_re5_combo5" },
+    { N_("Sheva RE5 1er coup de son combo contre Wesker"), "melee.free_sheva_re5_combo1" },
+    { N_("Sheva RE5 2e coup de son combo contre Wesker"), "melee.free_sheva_re5_combo2" },
+    { N_("Sheva RE5 3e coup de son combo contre Wesker"), "melee.free_sheva_re5_combo3" },
+    { N_("Sheva RE5 4e coup de son combo contre Wesker"), "melee.free_sheva_re5_combo4" },
+    { N_("Sheva RE5 5e coup de son combo contre Wesker"), "melee.free_sheva_re5_combo5" },
+    { N_("Chris RE6 Ground"), "melee.free_re6_chris_ground" },  // Leon's animation, its own table line (2026-12-01)
+    // Each animation of the kick groups alone (user, 2026-12-01; the group rows above draw one at random).
+    { N_("Leon RE9 Coup (ennemi étourdi à la tête) 1"), "melee.free_re9_kick_head_1" },
+    { N_("Leon RE9 Coup (ennemi étourdi à la tête) 2"), "melee.free_re9_kick_head_2" },
+    { N_("Leon RE9 Coup (ennemi étourdi à la tête) 3"), "melee.free_re9_kick_head_3" },
+    { N_("Leon RE9 Coup (ennemi étourdi à la tête) 4"), "melee.free_re9_kick_head_4" },
+    { N_("Leon RE9 Coup (ennemi étourdi aux jambes) 1"), "melee.free_re9_kick_leg_1" },
+    { N_("Leon RE9 Coup (ennemi étourdi aux jambes) 2"), "melee.free_re9_kick_leg_2" },
+    { N_("Leon RE9 Coup (ennemi étourdi aux jambes) 3"), "melee.free_re9_kick_leg_3" },
+    { N_("Leon RE9 Coup (ennemi étourdi aux jambes) 4"), "melee.free_re9_kick_leg_4" },
+    { N_("Leon RE9 Coup (ennemi étourdi aux jambes) 5"), "melee.free_re9_kick_leg_5" },
+    { N_("Leon RE9 Coup (ennemi étourdi aux jambes) 6"), "melee.free_re9_kick_leg_6" },
+    { N_("Leon RE4 Remake Coup (ennemi étourdi à la tête) 1"), "melee.free_leon_r_kick_head_1" },
+    { N_("Leon RE4 Remake Coup (ennemi étourdi à la tête) 2"), "melee.free_leon_r_kick_head_2" },
+    { N_("Leon RE4 Remake Coup (ennemi étourdi à la tête) 3"), "melee.free_leon_r_kick_head_3" },
+    { N_("Leon RE4 Remake Coup (ennemi étourdi à la tête) 4"), "melee.free_leon_r_kick_head_4" },
+    { N_("Leon RE4 Remake Coup (ennemi étourdi à la tête) 5"), "melee.free_leon_r_kick_head_5" },
+    { N_("Leon RE4 Remake Coup (ennemi étourdi aux jambes) 1"), "melee.free_leon_r_kick_leg_1" },
+    { N_("Leon RE4 Remake Coup (ennemi étourdi aux jambes) 2"), "melee.free_leon_r_kick_leg_2" },
+    { N_("Leon RE4 Remake Coup (ennemi étourdi aux jambes) 3"), "melee.free_leon_r_kick_leg_3" },
+    { N_("Leon RE4 Remake Coup (ennemi étourdi aux jambes) 4"), "melee.free_leon_r_kick_leg_4" },
+    { N_("Ada RE4 Remake Coup (ennemi étourdi à la tête) 1"), "melee.free_ada_r_kick_head_1" },
+    { N_("Ada RE4 Remake Coup (ennemi étourdi à la tête) 2"), "melee.free_ada_r_kick_head_2" },
+    { N_("Ada RE4 Remake Coup (ennemi étourdi à la tête) 3"), "melee.free_ada_r_kick_head_3" },
+    { N_("Ada RE4 Remake Coup (ennemi étourdi aux jambes) 1"), "melee.free_ada_r_kick_leg_1" },
+    { N_("Ada RE4 Remake Coup (ennemi étourdi aux jambes) 2"), "melee.free_ada_r_kick_leg_2" },
+    { N_("Ada RE4 Remake Coup (ennemi étourdi aux jambes) 3"), "melee.free_ada_r_kick_leg_3" },
+    { N_("Ada RE4 Remake Coup (ennemi étourdi aux jambes) 4"), "melee.free_ada_r_kick_leg_4" },
+    { N_("Ada RE4 Remake Coup (ennemi étourdi aux jambes) 5"), "melee.free_ada_r_kick_leg_5" },
+};
 
 // One immediate byte in game code. Refuses to write if something else changed it.
 struct ByteSite {
@@ -427,8 +663,14 @@ void ClaimMeleeTarget(uintptr_t p, uintptr_t enemy) {
 
 void RequestThrowFromMelee(uintptr_t target);  // wesker_moves.cpp: Jill's throw at the next frame
 void RequestCombatMove(int k, uintptr_t target);  // wesker_moves.cpp: a free melee move at the next frame
+int SwapMoveFor(int k, uintptr_t target);         // wesker_moves.cpp: the variant a row plays on that enemy, -1 none fits
+int CombatMoveIndex(const char* id);              // wesker_moves.cpp: a free melee row's index by its id, -1 unknown
+void MarkNativeTrigger();                         // wesker_moves.cpp: the next move comes from a game prompt
 int KnifeLegBackMove(uintptr_t p);               // wesker_moves.cpp: the throat cut with the knife in hand, else -1
-int WeaponGroundMove(uintptr_t p);               // wesker_moves.cpp: RE6's Ground by the weapon in hand, else -1
+int KnifeGroundMove(uintptr_t p, uintptr_t target);  // wesker_moves.cpp: RE4 Remake's / RE6's Ground by the weapon in hand, else -1
+int KnifeFinisherMove(uintptr_t p, uintptr_t target, bool back);  // wesker_moves.cpp: RE4 Remake's knife finisher, else -1
+bool KnifeOnlyRefuses(uintptr_t p, bool finisher);  // wesker_moves.cpp: "... : seulement avec un couteau" on and no knife
+extern std::atomic<bool> g_groundKnifeOnly, g_finisherKnifeOnly;  // wesker_moves.cpp
 
 // Player's request hook (action_log.cpp), before the game takes it: player 1's request of a slot swapped to Jill's throw
 // (its marker action 0, from just after that slot's site: the push of the id precedes the call) is refused and the
@@ -445,47 +687,123 @@ bool MeleeSwapThrow(uintptr_t p, int action, uintptr_t caller) {
             if (!IsRealTarget(p, target)) target = 0;
             // The Leg Back's slot with the knife in hand: the throat cut; the Ground's with the knife or a two-handed weapon: RE6's Ground
             // for it - whatever their swap (user, 2026-11-10).
-            const int byWeapon = std::strcmp(slot.id, "melee.leg_back") == 0 ? KnifeLegBackMove(p)
-                                 : std::strcmp(slot.id, "melee.ground") == 0 ? WeaponGroundMove(p)
-                                                                              : -1;
+            // The Finishers' with the knife in hand: RE4 Remake's decapitations (user, 2026-11-19); without a knife refused under
+            // "... : seulement avec un couteau".
+            const bool finisherSlot = std::strcmp(slot.id, "melee.finisher_front") == 0 || std::strcmp(slot.id, "melee.finisher_back") == 0;
+            if ((finisherSlot || std::strcmp(slot.id, "melee.ground") == 0) && KnifeOnlyRefuses(p, finisherSlot)) return true;
+            const int byWeapon = std::strcmp(slot.id, "melee.leg_back") == 0          ? KnifeLegBackMove(p)
+                                 : std::strcmp(slot.id, "melee.ground") == 0          ? KnifeGroundMove(p, target)
+                                 : std::strcmp(slot.id, "melee.finisher_front") == 0  ? KnifeFinisherMove(p, target, false)
+                                 : std::strcmp(slot.id, "melee.finisher_back") == 0   ? KnifeFinisherMove(p, target, true)
+                                                                                      : -1;
             if (byWeapon >= 0) {
                 LOG("melee swap: %s with that weapon in hand -> free melee move %d instead (target %08X)", slot.name, byWeapon,
                     static_cast<unsigned>(target));
+                MarkNativeTrigger();
                 RequestCombatMove(byWeapon, target);
                 return true;
             }
-            LOG("melee swap: %s -> free melee move %d (target %08X)", slot.name, slot.combat, static_cast<unsigned>(target));
+            // A row whose variant depends on the enemy (the axe finishers by side, the Grounds...) plays it as its shortcut does.
+            const int move = slot.combat == kThrowCombat || slot.combat < 0 ? slot.combat : SwapMoveFor(slot.combat, target);
+            LOG("melee swap: %s -> free melee move %d (target %08X)", slot.name, move, static_cast<unsigned>(target));
+            if (slot.combat >= 0 && slot.combat != kThrowCombat && move < 0) return true;  // none fits this enemy: nothing
+            MarkNativeTrigger();
             if (slot.combat == kThrowCombat || slot.combat < 0) RequestThrowFromMelee(target);
-            else RequestCombatMove(slot.combat, target);
+            else RequestCombatMove(move, target);
             return true;
         }
     }
     return false;
 }
 
+bool RequestFreeMove(uint8_t action);  // below: the game's move on the nearest enemy (free melee)
+
+// wesker_moves.cpp's RE6 melee on a Majini staggered in the legs (user, 2026-11-29: "it should stay the leg"): what its Leg Front (behind
+// it, Leg Back) prompt plays - the Leg Back's throat cut with a knife in hand, the slot's swap (a trainer move, Jill's throw, another of the
+// game's moves), else the game's own Leg Front / Back.
+bool PlayLegStaggerMove(uintptr_t p, uintptr_t target, bool back) {
+    if (!p || p != actors::Player(0)) return false;
+    if (back) {
+        if (const int knife = KnifeLegBackMove(p); knife >= 0) {
+            MarkNativeTrigger();
+            RequestCombatMove(knife, target);
+            return true;
+        }
+    }
+    const char* const id = back ? "melee.leg_back" : "melee.leg_front";
+    for (const Slot& slot : g_slots) {
+        if (std::strcmp(slot.id, id) != 0 || !slot.swapped || slot.sites.empty()) continue;
+        if (slot.sites[0].current == kThrowMarker) {
+            ClaimMeleeTarget(p, target);
+            MarkNativeTrigger();
+            if (slot.combat == kThrowCombat || slot.combat < 0) {
+                RequestThrowFromMelee(target);
+                return true;
+            }
+            const int move = SwapMoveFor(slot.combat, target);
+            if (move < 0) return false;
+            RequestCombatMove(move, target);
+            return true;
+        }
+        return RequestFreeMove(slot.sites[0].current);
+    }
+    return RequestFreeMove(back ? 0x39 : 0x31);
+}
+
 bool MajiniHoldsStealable(uintptr_t target);  // wesker_moves.cpp: a Majini holding a weapon to strike with
 bool PlayWeaponSteal(uintptr_t target);       // wesker_moves.cpp: RE6's weapon steal on it at the next frame
 bool PrepareWeskerMoves();                    // wesker_moves.cpp
+bool CombatMoveIsLegBackOrFinisher(int k);    // wesker_moves.cpp
+
+// A slot swapped to a Leg Back or a Finisher (user, 2026-11-18: "I thought I had asked you to give the Leg Back and the Finisher the
+// priority over every other kind of melee move, environmental, weapon steal" - his Arm Back plays Chris's Leg Back, an armed Majini got
+// the steal): the game's own (`action` the site requests, any lender's) or a trainer move's.
+bool SwapPlaysLegBackOrFinisher(int combat, int action) {
+    if (combat >= 0) return CombatMoveIsLegBackOrFinisher(combat);
+    return action == 0x39 || action == 0x34 || action == 0x35 || action == 0x42;
+}
 
 // "Vol d'arme (RE6) sur les ennemis armés" (user, 2026-11-10: "in the melee swap, an option that replaces every melee prompt with the
 // weapon steal when the enemy is armed and staggered, as in RE6"): player 1's request from a site of the staggered enemies' prompts
 // (Head Flash, Leg Front / Back, Arm Front / Back, Finisher Front / Back - not Ground, the rescues, the licker's) on a Majini holding a
 // melee weapon is refused and RE6's weapon steal played on it, whatever the slot's swap.
 std::atomic<bool> g_weaponSteal{ false };
+extern std::atomic<bool> g_envWall;                               // below: "Exécutions contre le décor (RE6)"
+bool PlayEnvExecutionWide(uintptr_t target, float tolerance);    // wesker_moves.cpp: an execution against the scenery, that tolerance
+bool Re9FinisherPress(uintptr_t target);  // wesker_moves.cpp: the Finisher of RE9's pinned enemy (the game's request let through)
+// The executions against the scenery before the steal (user, 2026-11-16: "the weapon steals still win over the environmental executions: I
+// can hardly do a wall execution or a kick off a ledge on an armed enemy, the steal nearly always plays" - logged: refused for the
+// distance alone with his 55 cm, the RE6 wall pair starting its J'avo 130 cm from the wall): tried again with this tolerance first.
+// 130 cm (user, 2026-11-16: at 200 a wall 3.14 m away was taken, the enemy slid 1.8 m).
+constexpr float kArmedEnvTolerance = 130.0f;
 bool MeleeWeaponSteal(uintptr_t p, int action, uintptr_t caller) {
     if (!g_weaponSteal.load(std::memory_order_relaxed) || !p || p != actors::Player(0)) return false;
-    static const char* const kStaggerSlots[] = { "melee.head_flash", "melee.leg_front", "melee.leg_back", "melee.arm_front",
-                                                 "melee.arm_back", "melee.finisher_front", "melee.finisher_back" };
+    // Not while the red arc fills (user, 2026-11-16: "on an armed enemy without stamina Chris tries the steal instead of the throat cut and
+    // gives the tired kick, so the knife's throat cut and Ground work without stamina on bare-handed enemies only: ignore the steal option
+    // while the stamina is red"): the prompt's own move (with the knife: the throat cut, the knife Ground).
+    if (!StaminaAllows()) return false;
+    // Never the Finishers nor the Leg Back (user, 2026-11-17: "the finishers must have an absolute priority over the environmental
+    // executions and the weapon steal, and the same for the Leg Back"): their prompts keep the game's move (or its swap).
+    static const char* const kStaggerSlots[] = { "melee.head_flash", "melee.leg_front", "melee.arm_front", "melee.arm_back" };
     for (const Slot& slot : g_slots) {
         if (std::none_of(std::begin(kStaggerSlots), std::end(kStaggerSlots), [&](const char* id) { return std::strcmp(id, slot.id) == 0; }))
             continue;
         for (const ByteSite& site : slot.sites) {
             const uintptr_t at = reinterpret_cast<uintptr_t>(mem::Rva(site.rva));
             if (site.current != static_cast<uint8_t>(action) || caller <= at || caller - at > 0x40) continue;
+            if (slot.swapped && SwapPlaysLegBackOrFinisher(slot.combat, action)) return false;  // its Leg Back / Finisher plays
             uint32_t target = 0;
             mem::Read(p + 0x2DA4, target);
+            if (Re9FinisherPress(target)) return false;  // an enemy in finisher position: the game's Finisher (or its swap)
             if (!IsRealTarget(p, target) || !MajiniHoldsStealable(target)) return false;
+            if (g_envWall.load(std::memory_order_relaxed) && PlayEnvExecutionWide(target, kArmedEnvTolerance)) {
+                LOG("melee swap: %s on an armed Majini %08X -> RE6's execution against the scenery (before the steal)", slot.name,
+                    static_cast<unsigned>(target));
+                MarkNativeTrigger();
+                return true;
+            }
             LOG("melee swap: %s on an armed Majini %08X -> RE6's weapon steal", slot.name, static_cast<unsigned>(target));
+            MarkNativeTrigger();
             return PlayWeaponSteal(target);
         }
     }
@@ -493,6 +811,11 @@ bool MeleeWeaponSteal(uintptr_t p, int action, uintptr_t caller) {
 }
 
 bool EnsurePadQueryHooks();             // quick_knife.cpp: the game thread's tick
+bool EnsureEnemyOnHitHook();            // knife.cpp: the enemies' OnHit
+uintptr_t DropPromptEnemy();            // wesker_moves.cpp: the enemy of the drop's prompt
+bool PlayPromptExecution(uintptr_t enemy);       // wesker_moves.cpp: that prompt's execution on its enemy
+bool PlayEnvHeightExecutionOn(uintptr_t target);  // wesker_moves.cpp: an execution from a height on that enemy
+extern std::atomic<bool> g_envHeight;   // below: "Exécutions d'une hauteur (RE6)"
 bool PlayEnvExecution(uintptr_t target);  // wesker_moves.cpp: RE6's execution against an obstacle near it, at the next frame
 
 // "Exécutions contre le décor (RE6) : murs, tables et barrières" (user, 2026-11-11: "replace the attacks by the executions against a wall";
@@ -503,8 +826,9 @@ std::atomic<bool> g_envWall{ false };
 Feature* g_envWallFeature = nullptr;
 bool MeleeEnvExecution(uintptr_t p, int action, uintptr_t caller) {
     if (!g_envWall.load(std::memory_order_relaxed) || !p || p != actors::Player(0)) return false;
-    static const char* const kStaggerSlots[] = { "melee.head_flash", "melee.leg_front", "melee.leg_back", "melee.arm_front",
-                                                 "melee.arm_back", "melee.finisher_front", "melee.finisher_back" };
+    // Never the Finishers nor the Leg Back (user, 2026-11-17: "the finishers must have an absolute priority over the environmental
+    // executions and the weapon steal, and the same for the Leg Back"): their prompts keep the game's move (or its swap).
+    static const char* const kStaggerSlots[] = { "melee.head_flash", "melee.leg_front", "melee.arm_front", "melee.arm_back" };
     for (const Slot& slot : g_slots) {
         if (std::none_of(std::begin(kStaggerSlots), std::end(kStaggerSlots), [&](const char* id) { return std::strcmp(id, slot.id) == 0; }))
             continue;
@@ -513,13 +837,43 @@ bool MeleeEnvExecution(uintptr_t p, int action, uintptr_t caller) {
             if (site.current != static_cast<uint8_t>(action) || caller <= at || caller - at > 0x40) continue;
             uint32_t target = 0;
             mem::Read(p + 0x2DA4, target);
-            if (!IsRealTarget(p, target) || !PlayEnvExecution(target)) return false;
+            // An enemy in finisher position (RE9's pinned one, user 2026-11-17): no execution against the scenery, RE6's included - the
+            // game's Finisher (or its swap).
+            if (Re9FinisherPress(target)) return false;
+            // The drop's prompt (wesker_moves.cpp TickDropPrompt): its enemy, not staggered - played or nothing (never the head flash there).
+            const uintptr_t drop = DropPromptEnemy();
+            if (drop && (target == drop || !IsRealTarget(p, target))) {
+                const bool played = PlayPromptExecution(drop);
+                LOG("melee swap: the drop's prompt on %08X -> %s", static_cast<unsigned>(drop), played ? "RE6's execution" : "no longer ready, nothing");
+                return true;
+            }
+            if (slot.swapped && SwapPlaysLegBackOrFinisher(slot.combat, action)) return false;  // its Leg Back / Finisher plays
+            if (!IsRealTarget(p, target)) return false;
+            if (!PlayEnvExecution(target)) {
+                // A staggered one on a ledge above or below (user, 2026-11-17: the heights with a stagger by default when the option is off).
+                if (!g_envHeight.load(std::memory_order_relaxed) || !PlayEnvHeightExecutionOn(target)) return false;
+                LOG("melee swap: %s on %08X -> RE6's execution from a height", slot.name, static_cast<unsigned>(target));
+                return true;
+            }
             LOG("melee swap: %s on %08X -> RE6's execution against an obstacle", slot.name, static_cast<unsigned>(target));
             return true;
         }
     }
     return false;
 }
+
+// "Exécutions contre un mur : RE6, RE9 ou les deux" (user, 2026-11-17: "on the wall execution option a list RE6 only / RE9 only / a mix of
+// RE6 and RE9 at random"; "set it to RE9 only by default so that I test RE9's"): 0 RE6's wall pair, 1 RESIDENT EVIL requiem's twelve
+// (wesker_moves.cpp kRe9WallPairs), 2 either at random. Tables, barriers and drops stay RE6's.
+// Read from the feature's value (a saved 0 never calls choose: index 0 is the "game default" of a choice).
+Feature* g_envWallStyleFeature = nullptr;
+int EnvWallStyle() { return g_envWallStyleFeature ? std::clamp(static_cast<int>(g_envWallStyleFeature->value), 0, 2) : 1; }
+
+// "Exécutions contre un mur ou une barrière : coup critique à 100 %" (user, 2026-12-01: "an option in the melee swap forcing the wall
+// and barrier executions to 100 % critical whatever each animation's setting, RE9 or RE6 - the wall executions with less damage for the
+// weaker characters, much stronger for some"): a page option, so one per character (per_character.cpp). wesker_moves.cpp Strike / Re9WallDamage.
+std::atomic<bool> g_envCritical{ false };
+bool EnvCriticalForced() { return g_envCritical.load(std::memory_order_relaxed); }
 
 // wesker_moves.cpp: the option on, its tolerance.
 bool EnvWallTolerance(float& tolerance) {
@@ -533,6 +887,11 @@ bool EnvWallTolerance(float& tolerance) {
 // (0x2B) or jump down (0x2A / 0x2C) request with a Majini on the ledge above him or below it within the tolerance is refused and RE6's
 // execution played (wesker_moves.cpp EnvHeightFor).
 std::atomic<bool> g_envHeight{ false };
+// The executions' stagger (user, 2026-11-17: "the pushes need a stagger again, with an option unticked by default allowing them at will as
+// now; a second one, ticked by default, the same for the eliminations from above and below").
+std::atomic<bool> g_envFreeDrops{ false }, g_envFreeHeights{ true };
+bool EnvFreeDrops() { return g_envFreeDrops.load(std::memory_order_relaxed); }
+bool EnvFreeHeights() { return g_envFreeHeights.load(std::memory_order_relaxed); }
 Feature* g_envHeightFeature = nullptr;
 bool PlayEnvHeightExecution();  // wesker_moves.cpp
 bool EnvHeightTolerance(float& tolerance) {
@@ -541,6 +900,9 @@ bool EnvHeightTolerance(float& tolerance) {
     return true;
 }
 bool EnvHeightRequest(uintptr_t p, int action) {
+    // No longer (user, 2026-11-17: "you replace the native climb and jump down prompts: I cannot go up or down with an enemy near the edge"):
+    // the height's own melee prompt instead (wesker_moves.cpp TickDropPrompt), the crossings the game's.
+    if ((true)) return false;
     if (!g_envHeight.load(std::memory_order_relaxed) || !p || p != actors::Player(0) || (action != 0x2A && action != 0x2B && action != 0x2C))
         return false;
     const bool played = PlayEnvHeightExecution();
@@ -568,30 +930,53 @@ void MeleeSwapBorrow(uintptr_t p, int action, uintptr_t caller) {
 
 namespace {
 
+// A swap entry's group: the game's own actions first (0), then each character's moves ((character + 1) * 8 + game: RE5, RE3 Remake, RE4,
+// RE4 Remake, RE6, RE9), the generic RE6 ones last; by its French name "Character Game Move".
+int SwapGroupOf(const std::string& name) {
+    static const char* const kWho[] = { "Chris", "Sheva", "Jill", "Wesker", "Josh", "Barry", "Rebecca", "Excella",
+                                        "Leon", "Helena", "Piers", "Jake", "Sherry", "Ada", "Agent", "HUNK", "Krauser", "RE6" };
+    for (int g = 0; g < static_cast<int>(std::size(kWho)); ++g) {
+        const std::string who = kWho[g];
+        if (name.compare(0, who.size() + 1, who + " ") != 0) continue;
+        const int game = name.find(" RE3 Remake ") != std::string::npos   ? 1
+                         : name.find(" RE4 Remake ") != std::string::npos ? 3
+                         : name.find(" RE4 ") != std::string::npos        ? 2
+                         : name.find(" RE6 ") != std::string::npos        ? 4
+                         : name.find(" RE9 ") != std::string::npos        ? 5
+                                                                         : 0;
+        return (g + 1) * 8 + game;
+    }
+    return 0;  // the game's own actions
+}
+
 void AddSlot(const char* id, const char* name, std::vector<ByteSite> sites, const char* note = nullptr) {
     g_slots.push_back({ id, name, std::move(sites) });
     Slot* slot = &g_slots.back();
     std::vector<std::string> choices = { "Par défaut" };
     for (const Action& a : kActions) choices.push_back(a.name);
+    for (const ExtraAction& a : kExtraActions) choices.push_back(a.name);
     // Shown grouped by character (user, 2026-11-10: "you renamed them but did not group them by character as Josh's were: the RE6 ones are
     // mixed, Leon, Chris, Jake, Leon again"): the game's own actions first, then each character's RE5 moves and RE6 moves, the generic RE6
     // Grounds last, a separator between groups; the stored index stays the list's (the saved choices unchanged).
-    static const char* const kWho[] = { "Chris", "Sheva", "Jill", "Wesker", "Josh", "Barry", "Rebecca", "Excella",
-                                        "Leon", "Helena", "Piers", "Jake", "Sherry", "Ada", "Agent", "RE6" };
-    auto groupOf = [](const std::string& name) {
-        for (int g = 0; g < static_cast<int>(std::size(kWho)); ++g) {
-            const std::string who = kWho[g];
-            if (name.compare(0, who.size() + 1, who + " ") == 0) return (g + 1) * 2 + (name.find(" RE6 ") != std::string::npos ? 1 : 0);
-        }
-        return 0;  // the game's own actions
-    };
+    // Within a character his games' moves together: RE5, RE4, RE4 Remake, RE6, RE9 (user, 2026-11-29).
+    const auto groupOf = SwapGroupOf;
     std::vector<int> order(choices.size());
     for (size_t i = 0; i < order.size(); ++i) order[i] = static_cast<int>(i);
     std::stable_sort(order.begin() + 1, order.end(), [&](int a, int b) { return groupOf(choices[a]) < groupOf(choices[b]); });
+    // The parries and grab escapes not shown (user, 2026-11-29: "you can remove every kind of parry and grab escape"), still in the list.
+    auto hidden = [](int index) {
+        const int i = index - 1;
+        if (i < 0) return false;
+        if (i < static_cast<int>(std::size(kActions))) return std::strcmp(kActions[i].name, "RE6 Contre au couteau") == 0;
+        return kExtraActions[i - std::size(kActions)].hidden;
+    };
     std::vector<int> shown = { 0 };
+    int previous = -1;
     for (size_t i = 1; i < order.size(); ++i) {
-        if (i > 1 && groupOf(choices[order[i]]) / 2 != groupOf(choices[order[i - 1]]) / 2) shown.push_back(-1);
+        if (hidden(order[i])) continue;
+        if (previous >= 0 && groupOf(choices[order[i]]) / 8 != groupOf(choices[previous]) / 8) shown.push_back(-1);
         shown.push_back(order[i]);
+        previous = order[i];
     }
     std::string help = "Remplace ce mouvement par un autre (Chris et Sheva). « Par défaut » remet le mouvement d'origine.\n"
                        "Tant qu'un mouvement est échangé, un ennemi virtuel est placé devant chaque joueur pour que les "
@@ -605,18 +990,22 @@ void AddSlot(const char* id, const char* name, std::vector<ByteSite> sites, cons
           },
           .available = Supported,
           .choose = [slot](int index) {
+              constexpr int kBase = static_cast<int>(std::size(kActions));
+              const bool extra = index - 1 >= kBase;
+              const int combat = index == 0 ? -1 : extra ? CombatMoveIndex(kExtraActions[index - 1 - kBase].move) : kActions[index - 1].combat;
+              if (extra && combat < 0) return false;  // a free melee move the trainer no longer has
               bool ok = true;
               for (ByteSite& site : slot->sites)
-                  ok = site.Set(index == 0 ? site.original : kActions[index - 1].id) && ok;
+                  ok = site.Set(index == 0 ? site.original : extra ? kThrowMarker : kActions[index - 1].id) && ok;
               slot->swapped = index != 0;
-              slot->combat = index == 0 ? -1 : kActions[index - 1].combat;
-              slot->lender = index == 0 ? -1 : kActions[index - 1].lender;
+              slot->combat = combat;
+              slot->lender = index == 0 || extra ? -1 : kActions[index - 1].lender;
               UpdateCompat();
               if (slot->swapped) EnsurePlayerRequestHook();  // swapped moves pick their target when requested
               if (slot->lender >= 0) EnsureMeleeSetHook();   // the lender's row while its move plays
               return ok;
           },
-          .value = 0, .valueMin = 0, .valueMax = static_cast<float>(std::size(kActions)), .valueFormat = "%.0f",
+          .value = 0, .valueMin = 0, .valueMax = static_cast<float>(std::size(kActions) + std::size(kExtraActions)), .valueFormat = "%.0f",
           .choices = choices, .choiceOrder = shown });
 }
 
@@ -831,6 +1220,22 @@ void __fastcall HookLoadList(void* self, void* edx, ResEntry* list, unsigned cou
     if (replaced || kept)
         LOG("anim swap %s: %d path(s) replaced, %d kept (not loaded in this level), melee set %d", owner->id, replaced,
             kept, motionSwapped ? kAnimSets[set - 1].meleeSet : -1);
+    // re6_chars.cpp (user 2026-11-29): an imported character on its base (a man on Chris, a woman on Jill - on Sheva
+    // the partner Sheva took the model too: this list is a character's, not a player's): its
+    // model instead of the base's. Its archive loaded right now when it is not yet (a new game from the menu: user, 2026-11-29).
+    Re6PrepareForLoad();
+    for (int player = 0; player < 2; ++player) {
+        const char* model = Re6ModelPath(player);
+        if (!model || owner->charId != (Re6CharacterFemale(Re6Selected(player)) ? 2 : 0)) continue;
+        if (!ResourceLoaded(list[0].type, model)) {
+            LOG("RE6 characters: %s is not loaded, player %d keeps %s", model, player + 1, list[0].path);
+            continue;
+        }
+        if (copy.empty()) copy.assign(list, list + count);
+        LOG("RE6 characters: player %d's model %s -> %s", player + 1, list[0].path, model);
+        copy[0].path = model;
+        break;
+    }
     g_loadList(self, edx, copy.empty() ? list : copy.data(), count);
 }
 
@@ -1367,13 +1772,15 @@ std::atomic<int> g_soundLogLines{ 0 };
 void LogSoundRequest(uintptr_t bank, uint32_t id, uintptr_t unit) {
     if (g_soundLogLines.load(std::memory_order_relaxed) >= 20000 || !unit) return;
     const uintptr_t p1 = actors::Player(0);
-    bool ours = unit == p1;
+    uintptr_t held = 0;  // the weapon in his hand: its own requests (the shots: user, 2026-11-17, the gun finishers' native shot)
+    if (p1) mem::Read(p1 + 0x2634, held);
+    bool ours = unit == p1 || (held && unit == held);
     if (!ours)
         for (uintptr_t e : actors::Enemies()) ours = ours || e == unit;
     if (!ours) return;
     // The enemies near him only (the melee's: the whole stage's footsteps filled the log at once).
     float a[3]{}, b[3]{};
-    if (unit != p1 && (!mem::SafeRead(reinterpret_cast<void*>(p1 + 0x30), a, sizeof(a)) ||
+    if (unit != p1 && unit != held && (!mem::SafeRead(reinterpret_cast<void*>(p1 + 0x30), a, sizeof(a)) ||
                        !mem::SafeRead(reinterpret_cast<void*>(unit + 0x30), b, sizeof(b)) ||
                        std::hypot(a[0] - b[0], a[2] - b[2]) > 400.0f))
         return;
@@ -1395,14 +1802,18 @@ void LogSoundRequest(uintptr_t bank, uint32_t id, uintptr_t unit) {
     mem::Read(unit + 0x384, motion);
     mem::Read(unit + 0x398, frame);
     g_soundLogLines.fetch_add(1);
-    LOG("sound: %s %u (package %d) by %s %08X%s, action %X motion %X frame %.0f", tail ? tail + 1 : path, id,
+    uint32_t p1Action = 0;
+    if (unit == held) mem::Read(p1 + 0x10E0, p1Action);
+    LOG("sound: %s %u (package %d) by %s %08X%s, action %X motion %X frame %.0f (bank %08X)", tail ? tail + 1 : path, id,
         RequestPackage(bank, id), unit == p1 ? "player 1" : UnitClassName(unit), static_cast<unsigned>(unit),
-        unit == p1 ? "" : " (enemy)", action, motion & 0xFFFF, frame);
+        unit == p1 ? "" : unit == held ? " (his weapon)" : " (enemy)", unit == held ? p1Action : action, motion & 0xFFFF, frame,
+        static_cast<unsigned>(bank));
 }
 
 void __stdcall HookSoundRequest(void* system, uintptr_t bank, uint32_t id, uintptr_t unit, void* a5, uint32_t a6, uint32_t a7,
                                 uint32_t a8, uint32_t a9, uint32_t a10) {
     if (g_soundLog.load(std::memory_order_relaxed)) LogSoundRequest(bank, id, unit);
+    NoteGunShotSound(unit, id);
     const uintptr_t lent = g_voiceLent.load(std::memory_order_relaxed);
     const int package = lent && bank == lent ? RequestPackage(bank, id) : -1;
     if (package >= 0 && package != kVoicePackage && g_voiceAllShared.load(std::memory_order_relaxed) &&
@@ -1878,28 +2289,56 @@ uint32_t __fastcall HookSetMotion(void* self, void* edx, uint32_t layer, uint32_
     }
     if (layer == 0) NoteMotionStart(reinterpret_cast<uintptr_t>(self));         // time_speed.cpp
     LogBossMotion(self, layer, motion);                                           // action_log.cpp
+    motion = NdesuGiganteMotion(reinterpret_cast<uintptr_t>(self), layer, motion);  // ndesu_foot.cpp: RE4 Remake's Gigante on the Ndesu
+    if (motion == 0xFFFFFFFFu) return 1;  // its swing's own motion left out: the Gigante's plays on
     motion = Re6SprintRemap(reinterpret_cast<uintptr_t>(self), layer, motion);    // re6_motions.cpp
     {
         const uint32_t asked = motion;
         motion = Re6GroundMotion(reinterpret_cast<uintptr_t>(self), layer, motion, b);  // wesker_moves.cpp
+        motion = DualLayerMotion(reinterpret_cast<uintptr_t>(self), layer, asked, motion, b);  // dual_pistols.cpp: two guns
+        motion = TacticalReloadLayer(reinterpret_cast<uintptr_t>(self), layer, motion, c);     // shell_reload.cpp: rounds left, another game's
+        // RE4 remake's crouch last (user, 2026-11-13: "the same problem may come with the two-gun pose"): crouched out of the aim, its idle
+        // and walks win over the two guns' poses on layers 0-2 (aiming crouched, RE6's duck, the two guns' aim stays).
+        motion = Re4rCrouchRemap(reinterpret_cast<uintptr_t>(self), layer, motion, a);  // wesker_moves.cpp (a: the blend's frames)
         // The game's own request on the leg layer under RE6's ground keeps the game's mode: a left-handed player's legs played right-handed
         // under the aim (user, 2026-11-10: "with the aim held the legs stay right-handed"; a tap's slide was right). Its mirror bit from his
         // handedness byte P+0x1AF9.
         if (layer == 7 && motion != asked && reinterpret_cast<uintptr_t>(self) == actors::Player(0)) {
             uint8_t hand = 0;
             mem::Read(reinterpret_cast<uintptr_t>(self) + 0x1AF9, hand);
-            d = (d & ~0x100u) | (hand == 1 ? 0x100u : 0u);
+            // RE4 remake's crouched diagonals mirrored on top (user, 2026-11-13: "forward-right and back-left do not work": this reset
+            // the mirror at every request of the game).
+            d = (d & ~0x100u) | ((hand == 1) != LegMirrorFlipped() ? 0x100u : 0u);
+            // The game's own request turned into ours while a long blend of the layer runs (RE4 remake's crouch, logged 2026-11-13: it
+            // started ours again with its own 10-frame blend from frame 0): left alone.
+            if (!OwnSetMotionCall() && LegBlendHeld()) return 1;
         }
     }
+    WalkPhaseStart(reinterpret_cast<uintptr_t>(self), layer, motion, b);  // movement.cpp: the game's walk at the walk legs' step
     motion = LowReadyLayerMotion(reinterpret_cast<uintptr_t>(self), layer, motion, b, c, d);  // movement.cpp: the low ready / shot kept
     if (motion == 0xFFFFFFFFu) return 1;  // its layer left alone: the game's request not made
-    motion = WeskerMoveMotion(reinterpret_cast<uintptr_t>(self), layer, motion);  // wesker_moves.cpp
+    motion = Re9PostureLayerMotion(reinterpret_cast<uintptr_t>(self), layer, motion, b, c, d);  // movement.cpp: RE9's aim postures on layers 0-5
+    motion = Re6SlideDownMotion(reinterpret_cast<uintptr_t>(self), layer, motion);  // wesker_moves.cpp: RE6's slide down a ledge
+    {
+        const uint32_t before = motion;
+        motion = WeskerMoveMotion(reinterpret_cast<uintptr_t>(self), layer, motion);  // wesker_moves.cpp
+        // Research (user, 2026-11-19: "left-handed, RE9's / RE4 Remake's / RE4's moves are not mirrored"): a trainer move's mode as asked
+        // (bit 0x100 the mirror) and player 1's hand byte.
+        if (motion != before && layer == 0 && reinterpret_cast<uintptr_t>(self) == actors::Player(0)) {
+            uint8_t hand = 0;
+            mem::Read(reinterpret_cast<uintptr_t>(self) + 0x1AF9, hand);
+            LOG("mirror research: move motion %X (for %X) asked with mode %X, hand %u", motion, before, d, hand);
+        }
+    }
+    PlagaBiteBlend(reinterpret_cast<uintptr_t>(self), layer, motion, a);          // wesker_moves.cpp: the parried plaga's pose at once
+    DogReleaseBlend(reinterpret_cast<uintptr_t>(self), layer, motion, a);         // wesker_moves.cpp: the dog escape's release cross-faded
     motion = ObstacleClimbMotion(reinterpret_cast<uintptr_t>(self), layer, motion);  // obstacle_climb.cpp
     motion = JillDownMotion(reinterpret_cast<uintptr_t>(self), layer, motion);    // wesker_boss.cpp
     motion = InvisibleHolderMotion(reinterpret_cast<uintptr_t>(self), layer, motion);  // action_log.cpp
     ForcedDeathMotion(reinterpret_cast<uintptr_t>(self), layer, motion, a, b);     // forced_death.cpp
     JillVictimMotion(reinterpret_cast<uintptr_t>(self), layer, motion, a, b);      // wesker_moves.cpp
     PairCorpseMotion(reinterpret_cast<uintptr_t>(self), layer, motion, a, b);      // wesker_moves.cpp
+    if (motion == 0xFFFFFFFFu) return 1;  // a pair's corpse: its side goes on as it plays (no restart)
     PairLyingRealign(reinterpret_cast<uintptr_t>(self), layer, motion, a);         // wesker_moves.cpp
     GroundRollStart(reinterpret_cast<uintptr_t>(self), layer, motion, a, b);       // wesker_moves.cpp
     MoveBeginStart(reinterpret_cast<uintptr_t>(self), layer, b);                  // wesker_moves.cpp
@@ -2189,11 +2628,22 @@ void UpdateCostumeLists() {
         if (!f) continue;
         uint32_t ch = 0xFFFFFFFF;
         const int chosen = g_charSwap[player].character;
+        const int re6 = Re6Selected(player);
+        if (re6 >= 0) ch = 0x1000 + re6;  // the imported characters' costumes (re6_chars.cpp)
+        else
         if (chosen) ch = kCharIds[chosen - 1];
         else if (profile) mem::Read(profile + CharField(player, false, false), ch);
         if (ch == g_costumeListFor[player]) continue;
         g_costumeListFor[player] = ch;
-        std::vector<std::string> list = CostumeList(ch);
+        std::vector<std::string> list;
+        if (re6 >= 0) {
+            list.push_back("Par défaut");
+            for (std::string& c : Re6Costumes(re6)) list.push_back(std::move(c));
+            // Its own costumes only, the one worn shown (user, 2026-11-29: Agent has one costume, the list showed "Costume 2".."6" -
+            // padded to the index chosen for the character before).
+            f->value = static_cast<float>(std::min<int>(Re6SelectedCostume(player) + 1, static_cast<int>(list.size()) - 1));
+        } else
+        list = CostumeList(ch);
         while (static_cast<int>(list.size()) <= static_cast<int>(f->value))  // keep the selected index valid
             list.push_back("Costume " + std::to_string(list.size()));
         f->choices = std::move(list);
@@ -2286,6 +2736,38 @@ const FreeMove kFreeMoves[] = {
     { "melee.free_knife_vertical", "Knife Vertical", 0x3E },
 };
 
+// melee_tuning.cpp's back-up lists (user, 2026-12-01: "named and sorted as the melee swap's"): a free melee row's swap entry - its
+// French name "Character Game Move", its group (SwapGroupOf), its place in the swap's list, hidden there or not (the parries and grab
+// escapes); false when the swap has no entry for it.
+bool SwapMoveEntry(const std::string& featureId, std::string& name, int& group, int& rank, bool& hidden) {
+    constexpr int kBase = static_cast<int>(std::size(kActions));
+    for (int i = 0; i < static_cast<int>(std::size(kExtraActions)); ++i)
+        if (featureId == kExtraActions[i].move) {
+            name = kExtraActions[i].name;
+            group = SwapGroupOf(name);
+            rank = kBase + i;
+            hidden = kExtraActions[i].hidden;
+            return true;
+        }
+    const int combat = CombatMoveIndex(featureId.c_str());
+    const char* gameMove = nullptr;  // a game move's row: the swap's entry of that name (the game's own action)
+    for (const FreeMove& m : kFreeMoves)
+        if (featureId == m.id) gameMove = m.name;
+    for (int i = 0; i < kBase; ++i) {
+        const Action& a = kActions[i];
+        if ((combat >= 0 && a.combat == combat) || (gameMove && a.combat < 0 && a.lender < 0 && std::strcmp(a.name, gameMove) == 0)) {
+            name = a.name;
+            group = SwapGroupOf(name);
+            rank = i;
+            hidden = std::strcmp(a.name, "RE6 Contre au couteau") == 0;
+            return true;
+        }
+    }
+    return false;
+}
+int SwapMoveGroup(const std::string& name) { return SwapGroupOf(name); }
+
+
 // Player 1, free to act (not dying, held, or in a damage / grab action 0x80 and up); its current action. On foot only:
 // Jill's slide played in the boat took Chris off it and locked him (user, 2026-10-28).
 uintptr_t FreePlayer1(uint32_t& current, bool ducked = false) {  // ducked: the frozen duck accepted
@@ -2311,17 +2793,51 @@ bool RequestPlayer(uintptr_t p, uint8_t action) {
     return true;
 }
 
+// A game move asked by the free melee (RequestFreeMove): its action, until player 1 leaves it (NativeMoveVulnerable's free / native).
+std::atomic<uint32_t> g_freeNativeAction{ 0 };
+std::atomic<DWORD> g_freeNativeTick{ 0 };
+std::atomic<bool> g_freeNativeEntered{ false };
+
 bool RequestFreeMove(uint8_t action) {
     uint32_t current = 0;
     const uintptr_t p = FreePlayer1(current);
     if (!p || !StaminaAllows()) return false;
     AimMelee(p, true);
     const bool asked = RequestPlayer(p, action);
-    if (asked) StaminaSpend();
+    if (asked) {
+        const DWORD tick = GetTickCount();
+        g_freeNativeEntered = false;
+        g_freeNativeTick = tick ? tick : 1;
+        g_freeNativeAction = action;
+    }
+    // Its own cost from the free melee table (user, 2026-11-12: "if I call them from the free melee I must be able to set their stamina"),
+    // else the trainer's actions' cost.
+    if (asked) {
+        const float own = MoveCostOf(Player1NativeMoveId(p, action));
+        if (own >= 0.0f) StaminaSpendCost(own);
+        else StaminaSpend();
+    }
     return asked;
 }
 
 uint8_t ReunionVariantOf(uintptr_t p, uint8_t action);  // below
+
+// wesker_moves.cpp's "Désaisie au couteau" from a licker's tongue (user, 2026-11-15: "to get free of the licker's tongue the knife
+// escape should use the knife move the partner normally uses, not RE4's on the Ganados"): the partner's rescue attack_knife_licker_tongue
+// 0x3C on player 1, aimed at the licker (the melee target), free of stamina (the knife's wear is the escape's).
+// Asked over his own release from the tongue (logged 2026-11-15: waiting for him to be free, the game's release played 1.5 s and the cut
+// was given up; he stays in the licker's event 0x80000000 all through it - asked there, as the dog's escape starts there): true once his
+// action is the cut, asked again each frame meanwhile.
+bool PlayKnifeTongueEscape() {
+    const uintptr_t p = actors::InGame() ? actors::Player(0) : 0;
+    uint32_t current = 0;
+    int16_t health = 0;
+    if (!p || !actors::OnFoot(p) || !mem::Read(p + 0x10E0, current) || !mem::Read(p + 0x1364, health) || health < 1) return false;
+    if (current == 0x3C) return true;
+    AimMelee(p, true);
+    RequestPlayer(p, 0x3C);
+    return mem::Read(p + 0x10E0, current) && current == 0x3C;
+}
 
 // The game's move as player 1's character plays it: a Reunion character's Leg Front / Head Flash variants.
 bool PlayFreeMove(uint8_t action) {
@@ -2447,6 +2963,42 @@ std::string StandardId(int set, const char* key) {
 uintptr_t Player1InGame() { return actors::InGame() ? actors::Player(0) : 0; }
 }  // namespace
 
+// grabs.cpp: player 1's game move in progress (`action`) without the trainer's grab immunity - the free melee table's "Sans invincibilité"
+// box for how it started (user, 2026-11-12): the free melee's (RequestFreeMove, the mark kept while he plays that action) or its prompt's.
+bool NativeMoveVulnerable(uintptr_t p, uint32_t action) {
+    const uint32_t free = g_freeNativeAction.load(std::memory_order_relaxed);
+    bool isFree = false;
+    if (free) {
+        const DWORD since = GetTickCount() - g_freeNativeTick.load(std::memory_order_relaxed);
+        if (action == free) {
+            g_freeNativeEntered = true;
+            isFree = true;
+        } else if (g_freeNativeEntered.load() || since > 1000) {
+            g_freeNativeAction = 0;  // left it, or never entered
+        }
+    }
+    const std::string id = Player1NativeMoveId(p, action);
+    return !id.empty() && MoveVulnerable(id, !isFree);
+}
+
+// perfect_dodge.cpp: RE3's perfect dodge to play over the last dodge asked (within `within` ms) that turned out perfect: in place
+// (whatever its style) RE3's forward one; a "Dodge step (RE3)" dodge its own direction's (user, 2026-11-13: "Dodge step becomes Dodge
+// RE3 on a perfect dodge"); aimed: the handgun aim's. nullptr: none (another style's roll, or too old).
+// gun_finisher.cpp: the sound request hook (the guns' shot sounds learnt from their real shots).
+bool EnsureShotSoundHook() { return EnsureSoundRequestHook(); }
+
+const char* Re3PerfectDodgeMove(DWORD within) {
+    const uint8_t kind = g_lastDodgeKind.load();
+    if (kind < 0x50 || kind > 0x54 || GetTickCount() - g_lastDodgeKindTick.load() >= within) return nullptr;
+    if (kind != 0x50 && g_lastDodgeStyle.load() != 2) return nullptr;
+    static constexpr const char* kMoves[2][5] = {
+        { "melee.free_re3_perfect_forward", "melee.free_re3_perfect_forward", "melee.free_re3_perfect_back", "melee.free_re3_perfect_left",
+          "melee.free_re3_perfect_right" },
+        { "melee.free_re3_aim_perfect_forward", "melee.free_re3_aim_perfect_forward", "melee.free_re3_aim_perfect_back",
+          "melee.free_re3_aim_perfect_left", "melee.free_re3_aim_perfect_right" } };
+    return kMoves[g_lastDodgeAim.load() ? 1 : 0][kind - 0x50];
+}
+
 std::string Player1NativeMoveId(uintptr_t p, uint32_t action) {
     for (const FreeMove& m : kFreeMoves)
         if (m.action >= 0x3A && m.action == action) return m.id;  // the knife moves: the Général sub-tab's
@@ -2522,34 +3074,97 @@ int Player1CharacterIndex() {
     return character;
 }
 
-const char* CharacterName(int character) { return kCharacterNames[std::clamp(character, 0, kCharacterCount - 1)]; }
+// ---- Settings rows (settings_rows.hpp; user, 2026-11-30: "attribute the abilities to the characters by the character chosen - the
+// imported ones use Chris's for the men and Jill's for the women, I may want Chris with Chris's animations but Leon with Leon's"): rows 0-7
+// the game's characters, then one per imported character (re6_chars.cpp), player 1's the imported one once its model is the
+// one played (Re6Played: the model given at the last load).
+int SettingsRowCount() {
+    return std::min(kCharacterCount + Re6CharacterCount(), kMaxSettingsRows);
+}
+
+int Player1SettingsRow() {
+    const int c = Re6Played(0);
+    if (c >= 0 && kCharacterCount + c < SettingsRowCount()) return kCharacterCount + c;
+    return Player1CharacterIndex();
+}
+
+const char* SettingsRowName(int row) {
+    if (row >= kCharacterCount) return Re6CharacterName(row - kCharacterCount);
+    return kCharacterNames[std::clamp(row, 0, kCharacterCount - 1)];
+}
+
+std::string SettingsRowKey(int row) {
+    if (row >= kCharacterCount) return std::string("imp_") + Re6CharacterKey(row - kCharacterCount);
+    return kCharacterKeys[std::clamp(row, 0, kCharacterCount - 1)];
+}
+
+bool SettingsRowFemale(int row) {
+    if (row >= kCharacterCount) return Re6CharacterFemale(row - kCharacterCount);
+    return row == 1 || row == 2 || row == 5 || row == 7;
+}
+
+int SettingsRowBase(int row) { return row < kCharacterCount ? std::max(row, 0) : SettingsRowFemale(row) ? 2 : 0; }
+
+namespace {
+std::string IniString(const wchar_t* section, const std::string& id) {
+    const std::wstring path = logx::DataDir() + L"\\settings.ini";
+    const std::wstring key(id.begin(), id.end());
+    wchar_t buf[128]{};
+    GetPrivateProfileStringW(section, key.c_str(), L"", buf, 128, path.c_str());
+    char out[256]{};
+    WideCharToMultiByte(CP_UTF8, 0, buf, -1, out, sizeof(out), nullptr, nullptr);
+    return out;
+}
+}  // namespace
+
+float SavedSettingValue(const std::string& id, float fallback) {
+    const std::string s = IniString(L"values", id);
+    return s.empty() ? fallback : static_cast<float>(atof(s.c_str()));
+}
+
+bool SavedSettingOn(const std::string& id, bool fallback) {
+    const std::string s = IniString(L"enabled", id);
+    return s.empty() ? fallback : s == "1";
+}
+
+const char* CharacterName(int character) { return SettingsRowName(character); }
+
+void AddPerCharacterToggle(const std::string& prefix, const std::string& name, const std::string& help, const std::string& category,
+                           const std::string& formerId, bool formerDefault, std::function<bool(int, bool)> set) {
+    const bool former = SavedSettingOn(formerId, formerDefault);
+    for (int c = 0; c < SettingsRowCount(); ++c)
+        Add({ .id = prefix + SettingsRowKey(c), .name = name + " · " + SettingsRowName(c), .help = help, .category = category,
+              .kind = Kind::Toggle, .set = [set, c](bool on) { return set(c, on); },
+              .available = [] { return game::IsSupported(); }, .defaultOn = former });
+}
 
 // The per-character choices as a table (Dodge, Parade): a row per character in the free melee tabs' order (the played
-// one marked), a column per family of options (the features <prefix><key>).
+// one marked), then the imported characters (settings_rows.hpp), a column per family of options (the features <prefix><key>).
 void DrawCharacterChoices(const char* table, const std::vector<std::pair<std::string, std::string>>& columns) {
-    static constexpr int kOrder[kCharacterCount] = { 0, 1, 2, 3, 4, 6, 7, 5 };
+    std::vector<int> order = { 0, 1, 2, 3, 4, 6, 7, 5 };
+    for (int row = kCharacterCount; row < SettingsRowCount(); ++row) order.push_back(row);
     const float scale = ImGui::GetFontSize() / 13.0f;
     if (!ImGui::BeginTable(table, 1 + static_cast<int>(columns.size()),
                            ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders | ImGuiTableFlags_SizingFixedFit))
         return;
     ImGui::TableSetupColumn(i18n::Tr("Personnage"));
-    for (const auto& column : columns) ImGui::TableSetupColumn(column.first.c_str());
+    for (const auto& column : columns) ImGui::TableSetupColumn(i18n::Tr(column.first.c_str()));
     ImGui::TableHeadersRow();
-    const int played = actors::InGame() ? Player1CharacterIndex() : -1;
-    for (const int c : kOrder) {
+    const int played = actors::InGame() ? Player1SettingsRow() : -1;
+    for (const int c : order) {
         ImGui::TableNextRow();
         ImGui::TableSetColumnIndex(0);
-        if (c == played) ImGui::Text(i18n::Tr("%s (joué)"), kCharacterNames[c]);
-        else ImGui::TextUnformatted(kCharacterNames[c]);
+        if (c == played) ImGui::Text(i18n::Tr("%s (joué)"), SettingsRowName(c));
+        else ImGui::TextUnformatted(SettingsRowName(c));
         for (size_t k = 0; k < columns.size(); ++k) {
             ImGui::TableSetColumnIndex(static_cast<int>(k) + 1);
-            Feature* f = Find(columns[k].second + kCharacterKeys[c]);
+            Feature* f = Find(columns[k].second + SettingsRowKey(c));
             if (!f) continue;
             if (f->kind == Kind::Toggle) {  // a check box ("Aléatoire")
                 ImGui::PushID(f->id.c_str());
                 bool on = f->enabled;
                 if (ImGui::Checkbox("##on", &on)) SetEnabled(*f, on);
-                if (!f->help.empty() && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", f->help.c_str());
+                if (!f->help.empty() && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", i18n::Tr(f->help.c_str()));
                 ImGui::PopID();
                 continue;
             }
@@ -2558,16 +3173,16 @@ void DrawCharacterChoices(const char* table, const std::vector<std::pair<std::st
             if (index < 0 || index >= static_cast<int>(f->choices.size())) index = 0;
             ImGui::PushID(f->id.c_str());
             ImGui::SetNextItemWidth(230 * scale);
-            if (ImGui::BeginCombo("##choice", f->choices[index].c_str(), ImGuiComboFlags_HeightLarge)) {
+            if (ImGui::BeginCombo("##choice", i18n::Tr(f->choices[index].c_str()), ImGuiComboFlags_HeightLarge)) {
                 for (int i = 0; i < static_cast<int>(f->choices.size()); ++i) {
                     ImGui::PushID(i);
-                    if (ImGui::Selectable(f->choices[i].c_str(), i == index)) Choose(*f, i);
+                    if (ImGui::Selectable(i18n::Tr(f->choices[i].c_str()), i == index)) Choose(*f, i);
                     ImGui::PopID();
                     if (i == index) ImGui::SetItemDefaultFocus();
                 }
                 ImGui::EndCombo();
             }
-            if (!f->help.empty() && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", f->help.c_str());
+            if (!f->help.empty() && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", i18n::Tr(f->help.c_str()));
             ImGui::PopID();
         }
     }
@@ -2627,14 +3242,21 @@ bool DodgeAsked(bool asked) {
 struct DodgeStyle {
     const char* name;
     const char* moves[5];  // in place, forward, back, left, right; nullptr: the game's
+    const char* aimMoves[5] = {};  // while aiming, when the style has its own (RE3's handgun dodges); nullptr: `moves`
 };
 const DodgeStyle kDodgeStyles[] = {
     { "Dodge RE5", {} },
     { "Dodge RE6", { "melee.free_re6_dodge_duck", "melee.free_re6_dodge_forward", "melee.free_re6_dodge_back",
                      "melee.free_re6_dodge_left", "melee.free_re6_dodge_right" } },
-    { "Dodge step (pour l'instant celui de RE5)", {} },
-    // Leon: RE5's, his RE4 back handspring for the back roll (cut before its long wait).
-    { "Dodge Leon", { nullptr, nullptr, "melee.free_leon_dodge_handspring", nullptr, nullptr } },
+    // RE3 remake's dodges (user, 2026-11-13: "there is already Dodge step, with RE5's as a placeholder"; "Dodge step becomes Dodge RE3
+    // on a perfect dodge"): Jill's normal dodges, her handgun's while aiming, the game's quick duck in place.
+    { "Dodge step (RE3)", { nullptr, "melee.free_re3_dodge_forward", "melee.free_re3_dodge_back", "melee.free_re3_dodge_left",
+                            "melee.free_re3_dodge_right" },
+      { nullptr, "melee.free_re3_aim_dodge_forward", "melee.free_re3_aim_dodge_back", "melee.free_re3_aim_dodge_left",
+        "melee.free_re3_aim_dodge_right" } },
+    // Leon: RE5's, his RE4 back handspring for the back roll (cut before its long wait), his dive roll of the knife fight against
+    // Krauser forward (user, 2026-11-18; roll A, roll B in the Dodge table).
+    { "Dodge Leon", { nullptr, "melee.free_leon_dodge_roll_b", "melee.free_leon_dodge_handspring", nullptr, nullptr } },
     // Jill: her round-off forward, back flip back, cartwheels to the sides (em84nml 0x1E goes 2 m to her left, 0x1F 2.3 m
     // to her right: the roots' x, +x = left as DodgeOfDirection), her guard pose in place.
     { "Dodge Jill", { "melee.free_jill2_guard_pose", "melee.free_jill2_roundoff", "melee.free_jill2_backflip",
@@ -2642,14 +3264,32 @@ const DodgeStyle kDodgeStyles[] = {
     // Wesker: forward his boss kick series that ends his dodges (user, 2026-10-29, in place of his forward dodge).
     { "Dodge Wesker", { "melee.free_wesker_dodge6", "melee.free_wesker_riposte", "melee.free_wesker_dodge3",
                         "melee.free_wesker_dodge1", "melee.free_wesker_dodge2" } },
+    // RE3 remake's perfect dodges (user, 2026-11-13: "RE3's dodges must be the perfect dodge's animations"), Jill's rolls; appended (the
+    // saved choices are indices of this list).
+    { "Dodge RE3", { "melee.free_re3_perfect_forward", "melee.free_re3_perfect_forward", "melee.free_re3_perfect_back",
+                     "melee.free_re3_perfect_left", "melee.free_re3_perfect_right" },
+      { "melee.free_re3_aim_perfect_forward", "melee.free_re3_aim_perfect_forward", "melee.free_re3_aim_perfect_back",
+        "melee.free_re3_aim_perfect_left", "melee.free_re3_aim_perfect_right" } },
 };
+constexpr int kStepStyle = 2;  // "Dodge step (RE3)" (Re3PerfectDodgeMove above: 2)
+constexpr int kRe6Style = 1;   // "Dodge RE6"
+// The style's dodge allowed by the stamina: RE6's even while the red arc fills, but in strict mode (StaminaAllowsRe6Dodge).
+bool StyleStaminaAllows(int style) { return style == kRe6Style ? StaminaAllowsRe6Dodge() : StaminaAllows(); }
+
+const char* StyleMove(int style, uint8_t dodge, bool aim) {
+    const DodgeStyle& s = kDodgeStyles[std::clamp(style, 0, static_cast<int>(std::size(kDodgeStyles)) - 1)];
+    const char* move = aim && s.aimMoves[dodge - 0x50] ? s.aimMoves[dodge - 0x50] : s.moves[dodge - 0x50];
+    // Leon's forward dodge: his forward roll or the laser room's dive, at random (user, 2026-11-19).
+    if (move && std::strcmp(move, "melee.free_leon_dodge_roll_b") == 0 && (GetTickCount() / 7) % 2 == 1) return "melee.free_leon_dodge_laser";
+    return move;
+}
 // Per character (the Dodge sub-tab's table, DrawCharacterChoices): the style of his dodge and of his dodge while aiming,
 // -1 "Aucune" (his dodge keys refused); set by the choices from their registration on.
-std::atomic<int> g_dodgeStyleOf[kCharacterCount], g_aimDodgeStyleOf[kCharacterCount];
+std::atomic<int> g_dodgeStyleOf[kMaxSettingsRows], g_aimDodgeStyleOf[kMaxSettingsRows];
 
-// Player 1's character's style (-1 none: refused, logged once in two seconds).
+// Player 1's character's style (-1 none: refused, logged once in two seconds). An imported character's own row (settings_rows.hpp).
 int DodgeStyleNow(bool aim, const char* what) {
-    const int character = Player1CharacterIndex();
+    const int character = Player1SettingsRow();
     const int style = (aim ? g_aimDodgeStyleOf : g_dodgeStyleOf)[character].load(std::memory_order_relaxed);
     static DWORD logged = 0;
     if (style < 0 && GetTickCount() - logged > 2000) {
@@ -2669,8 +3309,18 @@ float FixedDodgeCost(uint8_t dodge) {
     return f ? f->value : -1.0f;
 }
 
-bool PlayStyledDodge(uintptr_t p, uint8_t dodge, int style) {
-    const char* move = kDodgeStyles[std::clamp(style, 0, static_cast<int>(std::size(kDodgeStyles)) - 1)].moves[dodge - 0x50];
+bool PlayStyledDodge(uintptr_t p, uint8_t dodge, int style, bool aim = false) {
+    g_lastDodgeKind = dodge;
+    g_lastDodgeStyle = style;
+    g_lastDodgeAim = aim;
+    g_lastDodgeKindTick = GetTickCount();
+    const char* move = StyleMove(style, dodge, aim);
+    // "Esquives de Leon : course murale près d'un mur" (user, 2026-11-19): a Leon-style dodge near a wall runs up it.
+    if (const DodgeStyle& s = kDodgeStyles[std::clamp(style, 0, static_cast<int>(std::size(kDodgeStyles)) - 1)];
+        std::strcmp(s.name, "Dodge Leon") == 0) {
+        const char* wall = nullptr;
+        if (LeonWallRunMove(p, wall)) move = wall;
+    }
     if (move) {
         if (DodgeAsked(StartDodgeMove(move))) return true;  // its stamina spent by the move
         LOG("dodge: %s refused, the game's %X instead", move, dodge);
@@ -2687,12 +3337,25 @@ bool PlayStyledDodge(uintptr_t p, uint8_t dodge, int style) {
 // Dodge (user, 2026-10-15): one key, Quick Duck (0x50) standing still, a roll along the movement otherwise. From the
 // direction held, not from his movement action (user, 2026-10-27: in an animation that does not move him the quick duck
 // came instead of the roll).
+// The knife repair's sharpening cut by a dodge (user, 2026-11-17): player 1 taken as free, the repair cut once the dodge may play.
+uintptr_t RepairCutPlayer() {
+    const uintptr_t p = actors::InGame() ? actors::Player(0) : 0;
+    return p && KnifeRepairProgress() >= 0.0f ? p : 0;
+}
+
 bool PlayDodge() {
+    // Crouched (RE4 remake's crouch walk) the dodge plays and he ends standing (user, 2026-11-13: "stand up with aim + the dodge key, so
+    // that I can dodge from the crouch"): the crouch ends with the move (wesker_moves.cpp TickCrouchWalk).
     uint32_t current = 0;
-    const uintptr_t p = FreePlayer1(current);
-    if (!p) return false;
+    uintptr_t p = FreePlayer1(current);
+    const uintptr_t repair = p ? 0 : RepairCutPlayer();
+    if (!p && !repair) return false;
     const int style = DodgeStyleNow(false, "the dodge");
-    if (style < 0 || !StaminaAllows() || !DodgeReady()) return false;
+    if (style < 0 || !StyleStaminaAllows(style) || !DodgeReady()) return false;
+    if (repair) {
+        if (!CutKnifeRepair("the dodge")) return false;
+        p = repair;
+    }
     return PlayStyledDodge(p, DodgeOfDirection(), style);
 }
 
@@ -2713,22 +3376,72 @@ bool PlayAimDodge() {
     const uintptr_t p = FreePlayer1(current, ducked);
     if (!p || !AimingWith(current)) return false;
     const int style = DodgeStyleNow(true, "the dodge while aiming");
-    if (style < 0 || !StaminaAllows() || !DodgeReady()) return false;
+    if (style < 0 || !StyleStaminaAllows(style) || !DodgeReady()) return false;
     const uint8_t dodge = DodgeOfDirection();
     if (ducked) {
-        const char* move = kDodgeStyles[std::clamp(style, 0, static_cast<int>(std::size(kDodgeStyles)) - 1)].moves[dodge - 0x50];
-        if (move && DodgeAsked(StartDodgeFromDuck(move))) return true;
+        const char* move = StyleMove(style, dodge, true);
+        if (move && DodgeAsked(StartDodgeFromDuck(move))) {
+            g_lastDodgeKind = dodge;
+            g_lastDodgeStyle = style;
+            g_lastDodgeAim = true;
+            g_lastDodgeKindTick = GetTickCount();
+            return true;
+        }
         StartDodgeFromDuck(nullptr);  // the game's dodge, or the move refused: the duck left first
     }
-    return PlayStyledDodge(p, dodge, style);
+    return PlayStyledDodge(p, dodge, style, true);
 }
 
 // One key per dodge (user, 2026-10-23: beside the dodge that follows the movement): Quick Duck 0x50, rolls forward 0x51,
 // back 0x52, left 0x53, right 0x54, aligned as the other dodges. None for a character whose dodge is "Aucune".
-bool PlayFixedDodge(uint8_t dodge) {
+// Player 2 played by a person on this computer (local co-op; user, 2026-11-19: "the dodge shortcut on the keyboard makes player 1 dodge"):
+// its own device's dodge shortcuts dodge it - the game's dodges (0x50 quick duck, 0x51..0x54 rolls) by the direction held on its device
+// (or `fixed`), the aim's only while it aims; its own wait between dodges. Not yet: the styles' moves and the stamina (player 1's).
+bool PlayDodgeP2(int fixed, bool aim) {
+    static DWORD last = 0;
+    const uintptr_t p = actors::InGame() ? actors::Player(1) : 0;
     uint32_t current = 0;
-    const uintptr_t p = FreePlayer1(current);
-    if (!p || DodgeStyleNow(false, "the fixed dodge") < 0 || !StaminaAllows() || !DodgeReady()) return false;
+    int16_t health = 0;
+    uint8_t pad = 0;
+    if (!p || !actors::OnFoot(p) || !mem::Read(p + 0x1364, health) || health < 1 || !mem::Read(p + 0x10E0, current) || current >= 0x80 ||
+        !mem::Read(p + 0x2D9C, pad) || pad > 3)
+        return false;
+    const bool aimAction =
+        current == 0x1B || current == 0x1C || current == 0x1E || (current >= 0x22 && current <= 0x27 && current != 0x24);
+    if (aim && !aimAction && !RawButtonHeld(0x0C, pad) && !RawButtonHeld(0x0D, pad)) return false;
+    const float wait = g_dodgeCooldown.load(std::memory_order_relaxed);
+    if (last && wait > 0.0f && static_cast<float>(GetTickCount() - last) < wait * 1000.0f) return false;
+    if (!StaminaAllowsP2()) return false;  // its own red arc filling
+    uint8_t dodge = static_cast<uint8_t>(fixed);
+    if (fixed < 0) {
+        float forward = 0.0f, left = 0.0f;
+        Player2Direction(forward, left);
+        dodge = std::fabs(forward) < 0.25f && std::fabs(left) < 0.25f ? 0x50
+                : std::fabs(forward) >= std::fabs(left)              ? (forward > 0.0f ? 0x51 : 0x52)
+                                                                     : (left > 0.0f ? 0x53 : 0x54);
+    }
+    AimVirtual(p, true);
+    if (!RequestPlayer(p, dodge)) return false;
+    const DWORD now = GetTickCount();
+    last = now ? now : 1;
+    LOG("dodge: player 2's %X (its own shortcut)", dodge);
+    StaminaSpendDodgeP2(FixedDodgeCost(dodge));
+    return true;
+}
+
+bool PlayFixedDodge(uint8_t dodge) {
+    g_lastDodgeKind = dodge;
+    g_lastDodgeStyle = -1;
+    g_lastDodgeAim = false;
+    g_lastDodgeKindTick = GetTickCount();
+    uint32_t current = 0;
+    uintptr_t p = FreePlayer1(current);
+    const uintptr_t repair = p ? 0 : RepairCutPlayer();
+    if ((!p && !repair) || DodgeStyleNow(false, "the fixed dodge") < 0 || !StaminaAllows() || !DodgeReady()) return false;
+    if (repair) {
+        if (!CutKnifeRepair("the dodge")) return false;
+        p = repair;
+    }
     AimVirtual(p, true);
     const bool asked = DodgeAsked(RequestPlayer(p, dodge));
     if (asked) StaminaSpendDodge(FixedDodgeCost(dodge));
@@ -2755,8 +3468,8 @@ void TickRe6Slide() {
     // at the aim's press.
     if (!pressed || !sprinted || GetTickCount64() - sprinted > 250 || !Player1SprintKeyHeld()) return;
     sprinted = 0;
-    if (!StaminaAllows()) {
-        LOG("re6 slide: refused, the stamina's red arc");
+    if (!StaminaAllowsRe6Dodge()) {
+        LOG("re6 slide: refused, the stamina's red arc (strict)");
         return;
     }
     const bool started = StartRe6AimSlide();
@@ -2768,41 +3481,50 @@ void DrawMeleePanel() {
     if (!ImGui::BeginTabBar("melee")) return;
     // The sub-tabs stay in view, each one scrolls below them (user, 2026-10-23).
     const auto tab = [](const char* label, const char* note, const char* category) {
-        if (!ImGui::BeginTabItem(label)) return;
+        if (!ImGui::BeginTabItem((std::string(i18n::Tr(label)) + "###" + label).c_str())) return;
         ImGui::BeginChild("##scroll", ImVec2(0, 0), ImGuiChildFlags_None);
-        if (note) ImGui::TextDisabled("%s", note);
+        if (note) ImGui::TextDisabled("%s", i18n::Tr(note));
         DrawOptions(category);
         ImGui::EndChild();
         ImGui::EndTabItem();
     };
-    // Per character (user, 2026-11-11, per_character.cpp): one sub-tab each, RE5's playable characters then RE6's; the options that stay
-    // common (the tests) under the first.
+    // Per character (user, 2026-11-11, per_character.cpp): one sub-tab each, RE5's playable characters then RE6's.
     if (ImGui::BeginTabItem(i18n::Tr("Échanges"))) {
         ImGui::TextDisabled("%s", i18n::Tr("Chaque personnage a ses propres échanges et réglages de corps à corps : seuls ceux du personnage joué par le joueur 1 s'appliquent. Les onglets des personnages de RE6 attendent qu'ils soient jouables."));
-        if (ImGui::BeginTabBar("swaps per character")) {
-            static const char* const kWhoTabs[] = { "Chris", "Sheva", "Jill", "Wesker", "Josh", "Excella", "Barry", "Rebecca" };
-            for (const char* who : kWhoTabs) {
-                if (!ImGui::BeginTabItem(who)) continue;
+        // Every settings row (settings_rows.hpp): the game's characters, then the imported ones (user, 2026-11-30: "Chris with Chris's
+        // animations but Leon with Leon's"; their RE6 melee is in the free melee, as the game's characters'); the played one marked.
+        const int played = actors::InGame() ? Player1SettingsRow() : -1;
+        std::vector<std::string> labels;
+        for (int row = 0; row < SettingsRowCount(); ++row) {
+            const std::string who = SettingsRowName(row);
+            labels.push_back((row == played ? who + " *" : who) + "###" + who);
+        }
+        if (widgets::BeginCharacterTabBar("swaps per character", widgets::CharacterTabScale(labels))) {
+            for (int row = 0; row < SettingsRowCount(); ++row) {
+                const std::string who = SettingsRowName(row);
+                if (!widgets::TabItem(labels[row].c_str())) continue;
                 ImGui::BeginChild("##scroll", ImVec2(0, 0), ImGuiChildFlags_None);
-                DrawOptions(std::string("Mêlée · ") + who);
+                if (row >= kCharacterCount)
+                    ImGui::TextDisabled("%s", i18n::Tr("Les réglages propres à ce personnage importé, appliqués quand le joueur 1 le joue (son modèle chargé). Au départ, ceux du personnage du jeu qui le porte (Chris pour un homme, Jill pour une femme)."));
+                DrawOptions("Mêlée · " + who);
                 ImGui::EndChild();
                 ImGui::EndTabItem();
             }
-            tab("Commun", nullptr, "Mêlée");
-            ImGui::EndTabBar();
+            // The "Commun" sub-tab held only the pairs' test sliders: removed with them (user, 2026-11-12).
+            widgets::EndCharacterTabBar();
         }
         ImGui::EndTabItem();
     }
     // Its attacks as a table (user, 2026-10-30, melee_tuning.cpp: shortcuts, reaction, damage, critical, kill, back-up).
     // `settings`: options drawn above the table (the RE6 melee's per character, user 2026-11-09: "an option in each character's tab").
-    const auto table = [](const char* label, const char* note, const char* category, const char* settings = nullptr) {
-        if (!ImGui::BeginTabItem(label)) return;
+    const auto table = [](const char* label, const char* note, const char* category, const std::string& settings = {}) {
+        if (!widgets::TabItem((std::string(i18n::Tr(label)) + "###" + label).c_str())) return;
         ImGui::BeginChild("##scroll", ImVec2(0, 0), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar);
-        if (note) ImGui::TextDisabled("%s", note);
-        if (settings) {
+        if (note) ImGui::TextDisabled("%s", i18n::Tr(note));
+        if (!settings.empty()) {
             DrawOptions(settings);
             // The RE6 melee's reactions (common to every character; user, 2026-11-09: "I do not see the dropdown").
-            if (std::strncmp(settings, "RE6 · ", std::strlen("RE6 · ")) == 0) DrawOptions("Réglages RE6");
+            if (settings.rfind("RE6 · ", 0) == 0) DrawOptions("Réglages RE6");
             ImGui::Separator();
         }
         DrawMeleeTable(category);
@@ -2813,45 +3535,107 @@ void DrawMeleePanel() {
     if (ImGui::BeginTabItem(i18n::Tr("Mêlée libre"))) {
         ImGui::TextDisabled(i18n::Tr("Un raccourci par mouvement : Chris le joue tout de suite sur l'ennemi le plus proche (3 m), "
                             "sinon sur place."));
-        if (ImGui::BeginTabBar("free melee")) {
-            table("Général", nullptr, "Mêlée libre");
-            table("Chris", "Ses mouvements, quel que soit le personnage joué.", "Mêlée libre Chris", "RE6 · Chris");
-            table("Sheva", "Ses mouvements de Mercenaries, quel que soit le personnage joué.", "Mêlée libre Sheva", "RE6 · Sheva");
-            table("Jill", "Ses mouvements de Mercenaries (Jill ...) et ceux de son combat (projections, coups de pied...).",
-                "Mêlée libre Jill", "RE6 · Jill");
-            table("Wesker", "Ses mouvements de Mercenaries (Wesker ...) et ceux de ses combats (coups de pied...).",
-                "Mêlée libre Wesker", "RE6 · Wesker");
-            table("Josh", "Ses mouvements de Mercenaries Reunion, quel que soit le personnage joué.", "Mêlée libre Josh", "RE6 · Josh");
-            table("Barry", "Ses mouvements de Mercenaries Reunion, quel que soit le personnage joué.", "Mêlée libre Barry", "RE6 · Barry");
-            table("Rebecca", "Ses mouvements de Mercenaries Reunion, quel que soit le personnage joué.", "Mêlée libre Rebecca",
-                "RE6 · Rebecca");
-            table("Excella", "Ses mouvements de Mercenaries Reunion, quel que soit le personnage joué (certains effets "
-                "peuvent manquer).", "Mêlée libre Excella", "RE6 · Excella");
-            table("Leon (RE4)", "Les mouvements de Leon dans Resident Evil 4 (2005), joués par Chris (sans sons ni effets "
-                "pour l'instant ; « test » : joué seul, sans l'ennemi synchronisé).", "Mêlée libre Leon");
-            table("Leon (Remake)", "Les parades et les mouvements au couteau de Leon dans Resident Evil 4 Remake, joués par "
-                "Chris (« test » : joué seul, sans l'ennemi synchronisé).", "Mêlée libre Leon Remake");
-            // RE6's characters (user, 2026-11-09: their moves named in the RE6 test bank, "under each one").
-            table("RE6 (commun)", "Les mouvements de Resident Evil 6 de tous les personnages (contres, coups d'arme à deux mains, "
-                "attaques en sprint, coups de coude, caisses...) et les réactions de la mêlée RE6. Le combo de chaque personnage se "
-                "choisit dans son onglet.", "Mêlée libre RE6", "Réglages RE6");
-            table("Chris (RE6)", "Ses mouvements de Resident Evil 6, joués par le personnage (animations de tes fichiers de RE6).",
-                "Mêlée libre Chris RE6");
-            table("Piers (RE6)", "Ses mouvements de Resident Evil 6, joués par le personnage (animations de tes fichiers de RE6).",
-                "Mêlée libre Piers RE6");
-            table("Sherry (RE6)", "Ses mouvements de Resident Evil 6, joués par le personnage (animations de tes fichiers de RE6).",
-                "Mêlée libre Sherry RE6");
-            table("Leon (RE6)", "Ses mouvements de Resident Evil 6, joués par Chris (animations de tes fichiers de RE6).",
-                "Mêlée libre Leon RE6");
-            table("Helena (RE6)", "Ses mouvements de Resident Evil 6, joués par Chris (animations de tes fichiers de RE6).",
-                "Mêlée libre Helena RE6");
-            table("Jake (RE6)", "Ses mouvements de Resident Evil 6, joués par Chris (animations de tes fichiers de RE6).",
-                "Mêlée libre Jake RE6");
-            table("Ada (RE6)", "Ses mouvements de Resident Evil 6, joués par Chris (animations de tes fichiers de RE6).",
-                "Mêlée libre Ada RE6");
-            table("HUNK", "Ses mouvements des Mercenaires de Resident Evil 4, joués par Chris (« test » : joué seul, sans "
-                "l'ennemi synchronisé).", "Mêlée libre HUNK");
-            ImGui::EndTabBar();
+        // An imported character's RE6 melee (combo, finisher, sprint attack, elbow; settings_rows.hpp) above the moves of its own game
+        // when they have a tab, else in a tab of its own (user, 2026-11-30: "in the free melee you forgot that part for the imported
+        // characters, so I cannot choose a combo for Leon for example"). In the melee swap's order (user, 2026-12-01: "the free melee's
+        // sub-tabs in the same order as the swap's, RE6 (commun) at the end"): Général, the game's characters, then every imported
+        // character as the settings rows list them (its game's moves' tab, or its RE6 melee alone), the moves' tabs of characters this build
+        // does not list, RE6 (commun) last.
+        struct FreeTab {
+            const char* label;  // French (its ImGui id), translated where shown; null: an imported character's own tab (`who`)
+            const char* note;
+            const char* category;
+            std::string settings, who;
+        };
+        static constexpr struct { const char* label; const char* note; const char* category; } kGameTabs[] = {
+            { N_("Chris"), N_("Ses mouvements, quel que soit le personnage joué."), "Mêlée libre Chris" },
+            { N_("Sheva"), N_("Ses mouvements de Mercenaries, quel que soit le personnage joué."), "Mêlée libre Sheva" },
+            { N_("Jill"), N_("Ses mouvements de Mercenaries (Jill ...) et ceux de son combat (projections, coups de pied...)."),
+              "Mêlée libre Jill" },
+            { N_("Wesker"), N_("Ses mouvements de Mercenaries (Wesker ...) et ceux de ses combats (coups de pied...)."), "Mêlée libre Wesker" },
+            { N_("Josh"), N_("Ses mouvements de Mercenaries Reunion, quel que soit le personnage joué."), "Mêlée libre Josh" },
+            { N_("Barry"), N_("Ses mouvements de Mercenaries Reunion, quel que soit le personnage joué."), "Mêlée libre Barry" },
+            { N_("Rebecca"), N_("Ses mouvements de Mercenaries Reunion, quel que soit le personnage joué."), "Mêlée libre Rebecca" },
+            { N_("Excella"), N_("Ses mouvements de Mercenaries Reunion, quel que soit le personnage joué (certains effets "
+                                "peuvent manquer)."), "Mêlée libre Excella" },
+        };
+        // The moves of other games, by the settings row of their character.
+        static constexpr struct { const char* row; const char* label; const char* note; const char* category; } kMoveTabs[] = {
+            { "Leon (RE6)", N_("Leon (RE6)"), N_("Ses mouvements de Resident Evil 6, joués par Chris (animations de tes fichiers de RE6)."),
+              "Mêlée libre Leon RE6" },
+            { "Helena (RE6)", N_("Helena (RE6)"), N_("Ses mouvements de Resident Evil 6, joués par Chris (animations de tes fichiers de RE6)."),
+              "Mêlée libre Helena RE6" },
+            { "Chris (RE6)", N_("Chris (RE6)"), N_("Ses mouvements de Resident Evil 6, joués par le personnage (animations de tes fichiers de RE6)."),
+              "Mêlée libre Chris RE6" },
+            { "Piers (RE6)", N_("Piers (RE6)"), N_("Ses mouvements de Resident Evil 6, joués par le personnage (animations de tes fichiers de RE6)."),
+              "Mêlée libre Piers RE6" },
+            { "Jake (RE6)", N_("Jake (RE6)"), N_("Ses mouvements de Resident Evil 6, joués par Chris (animations de tes fichiers de RE6)."),
+              "Mêlée libre Jake RE6" },
+            { "Sherry (RE6)", N_("Sherry (RE6)"), N_("Ses mouvements de Resident Evil 6, joués par le personnage (animations de tes fichiers de RE6)."),
+              "Mêlée libre Sherry RE6" },
+            { "Ada (RE6)", N_("Ada (RE6)"), N_("Ses mouvements de Resident Evil 6, joués par Chris (animations de tes fichiers de RE6)."),
+              "Mêlée libre Ada RE6" },
+            { "Leon (RE4)", N_("Leon (RE4)"), N_("Les mouvements de Leon dans Resident Evil 4 (2005), joués par Chris (sans sons ni effets "
+                                                 "pour l'instant ; « test » : joué seul, sans l'ennemi synchronisé)."), "Mêlée libre Leon" },
+            { "HUNK (RE4)", N_("HUNK"), N_("Ses mouvements des Mercenaires de Resident Evil 4, joués par Chris (« test » : joué seul, sans "
+                                           "l'ennemi synchronisé)."), "Mêlée libre HUNK" },
+            // RESIDENT EVIL requiem's wall executions (user, 2026-11-17: "a sub-tab of the free melee, not a new tab").
+            { "Leon (RE9)", N_("Leon (RE9)"), N_("Les exécutions contre un mur de Leon dans Resident Evil Requiem, jouées par Chris avec "
+                                                 "l'ennemi synchronisé (animations de tes fichiers de RE9). Contre un mur, « Exécutions "
+                                                 "contre le décor (RE6) » les choisit : le coup de pied s'il survit, la tête écrasée "
+                                                 "(mortelle) sinon."), "Mêlée libre Leon RE9" },
+            { "Leon (RE4 Remake)", N_("Leon (Remake)"), N_("Les parades et les mouvements au couteau de Leon dans Resident Evil 4 Remake, "
+                                                           "joués par Chris (« test » : joué seul, sans l'ennemi synchronisé)."),
+              "Mêlée libre Leon Remake" },
+            // Ada's (user, 2026-12-01): her blows on a stunned enemy at random, her Leg Back.
+            { "Ada (RE4 Remake)", N_("Ada (Remake)"), N_("Les coups d'Ada dans Resident Evil 4 Remake (Separate Ways), joués par le "
+                                                         "personnage : un au hasard sur un ennemi étourdi à la tête, un sur un ennemi "
+                                                         "étourdi aux jambes, son Leg Back."), "Mêlée libre Ada Remake" },
+            { "Krauser (RE4 Remake)", N_("Krauser"), N_("Ses mouvements des Mercenaires de Resident Evil 4, joués par Chris."),
+              "Mêlée libre Krauser" },
+        };
+        std::vector<FreeTab> tabs;
+        tabs.push_back({ N_("Général"), nullptr, "Mêlée libre", {}, {} });
+        for (const auto& g : kGameTabs) tabs.push_back({ g.label, g.note, g.category, std::string("RE6 · ") + g.label, {} });
+        bool used[std::size(kMoveTabs)] = {};
+        for (int row = kCharacterCount; row < SettingsRowCount(); ++row) {
+            const std::string who = SettingsRowName(row);
+            int m = -1;
+            for (int i = 0; i < static_cast<int>(std::size(kMoveTabs)) && m < 0; ++i)
+                if (who == kMoveTabs[i].row) m = i;
+            if (m >= 0) {
+                used[m] = true;
+                tabs.push_back({ kMoveTabs[m].label, kMoveTabs[m].note, kMoveTabs[m].category, "RE6 · " + who, {} });
+            } else {
+                tabs.push_back({ nullptr, nullptr, nullptr, {}, who });
+            }
+        }
+        for (size_t i = 0; i < std::size(kMoveTabs); ++i)
+            if (!used[i]) tabs.push_back({ kMoveTabs[i].label, kMoveTabs[i].note, kMoveTabs[i].category, {}, {} });
+        // RE6's characters (user, 2026-11-09: their moves named in the RE6 test bank, "under each one"); the common ones last.
+        tabs.push_back({ N_("RE6 (commun)"), N_("Les mouvements de Resident Evil 6 de tous les personnages (contres, coups d'arme à deux "
+                                                "mains, attaques en sprint, coups de coude, caisses...) et les réactions de la mêlée "
+                                                "RE6. Le combo de chaque personnage se choisit dans son onglet."), "Mêlée libre RE6",
+                         "Réglages RE6", {} });
+        std::vector<std::string> labels;
+        for (const FreeTab& t : tabs) labels.push_back(t.label ? std::string(i18n::Tr(t.label)) : t.who);
+        if (widgets::BeginCharacterTabBar("free melee", widgets::CharacterTabScale(labels))) {
+            for (const FreeTab& t : tabs) {
+                if (t.label) {
+                    table(t.label, t.note, t.category, t.settings);
+                    continue;
+                }
+                // An imported character without moves of its own here: its RE6 melee alone.
+                const std::string& who = t.who;
+                if (!widgets::TabItem((who + "###" + who).c_str())) continue;
+                ImGui::BeginChild("##scroll", ImVec2(0, 0), ImGuiChildFlags_None);
+                ImGui::TextDisabled("%s", i18n::Tr("Son corps à corps RE6 quand le joueur 1 le joue (combo, finisher, attaque en sprint, coup de coude)."));
+                DrawOptions("RE6 · " + who);
+                DrawOptions("Réglages RE6");
+                ImGui::EndChild();
+                ImGui::EndTabItem();
+            }
+            widgets::EndCharacterTabBar();
         }
         ImGui::EndTabItem();
     }
@@ -2866,10 +3650,7 @@ void DrawMeleePanel() {
         ImGui::EndChild();
         ImGui::EndTabItem();
     }
-    // Research (user, 2026-11-09): RE6's melee motions played one by one to name them (wesker_moves.cpp).
-    tab("Test RE6", "Recherche : les mouvements de corps à corps de RE6 (la liste commune AcA puis ceux de chaque personnage), "
-        "à jouer un par un sur Chris pour les "
-        "reconnaître. Le curseur choisit le numéro, le bouton ou son raccourci le joue.", "Test RE6");
+    // The "Test RE6" sub-tab (RE6's melee motions played one by one to name them) removed by the user (2026-11-12).
     tab("Automatisation", "Chris répond tout seul aux attaques qui entrent dans la sphère de l'esquive parfaite (sa taille "
         "se règle dans Dodge).", "Automatisation");
     ImGui::EndTabBar();
@@ -2889,13 +3670,38 @@ std::vector<std::string> DodgeStyleNames() {
 bool PlayAutoDodge(int style, uint8_t dodge) {
     uint32_t current = 0;
     const uintptr_t p = FreePlayer1(current);
-    if (!p || !StaminaAllows() || dodge < 0x50 || dodge > 0x54) return false;
+    if (!p || !StyleStaminaAllows(style) || dodge < 0x50 || dodge > 0x54) return false;
     return PlayStyledDodge(p, dodge, style);
 }
 
 uint8_t HeldDodgeDirection() { return DodgeOfDirection(); }
 
 void RegisterSwapFeatures() {
+    Add({ .id = "melee.ground_knife_only", .name = "Ground : seulement avec un couteau (RE4 Remake)",
+          .help = "Le Ground (achever un ennemi au sol) est refusé sans couteau en main ni dans l'emplacement en cours de l'étui. Avec un "
+                  "couteau, c'est le Ground au couteau de RE4 Remake sur un Majini (le couteau de l'étui sorti pour lui), choisi selon que "
+                  "l'ennemi est sur le ventre ou sur le dos et selon où se tient le joueur (depuis ses pieds, son bassin, sa tête). "
+                  "Décochée : le Ground au couteau se joue avec un couteau en main (ou en visant avec le couteau de l'étui), sinon le Ground "
+                  "normal.",
+          .category = "Mêlée", .kind = Kind::Toggle,
+          .set = [](bool on) {
+              if (on && !EnsurePlayerRequestHook()) return false;
+              g_groundKnifeOnly = on;
+              return true;
+          },
+          .available = Supported, .defaultOn = true });
+    Add({ .id = "melee.finisher_knife_only", .name = "Finishers : seulement avec un couteau (RE4 Remake)",
+          .help = "Les Finishers (de face et de dos) sont refusés sans couteau en main ni dans l'emplacement en cours de l'étui. Avec un "
+                  "couteau, ce sont les Finishers au couteau de RE4 Remake sur un Majini (le couteau de l'étui sorti pour eux) : debout ou "
+                  "à genoux selon l'ennemi. Décochée : les Finishers au couteau se jouent avec un couteau en main (ou en visant avec le "
+                  "couteau de l'étui), sinon les Finishers normaux.",
+          .category = "Mêlée", .kind = Kind::Toggle,
+          .set = [](bool on) {
+              if (on && !EnsurePlayerRequestHook()) return false;
+              g_finisherKnifeOnly = on;
+              return true;
+          },
+          .available = Supported, .defaultOn = true });
     Add({ .id = "melee.re6_weapon_steal", .name = "Vol d'arme (RE6) sur les ennemis armés",
           .help = "Sur un Majini armé d'une arme de corps à corps (hache, massue, clé, couteau, faucille, machette, bouteille...) et étourdi, chaque prompt de corps à corps (Head Flash, Leg Front / Back, Arm Front / Back, Finisher Front / Back) fait le vol d'arme de RE6 à la place, quel que soit son échange : Chris lui arrache son arme et le frappe avec. Pas sur un ennemi au sol (Ground).",
           .category = "Mêlée", .kind = Kind::Toggle,
@@ -2910,24 +3716,53 @@ void RegisterSwapFeatures() {
           .help = "Sur un Majini étourdi près d'un mur, d'une table ou d'une barrière basse, chaque prompt de corps à corps (Head Flash, "
                   "Leg Front / Back, Arm Front / Back, Finisher Front / Back) et le coup final de la mêlée RE6 font l'exécution de "
                   "RE6 contre l'obstacle à la place : Chris lui écrase la tête contre le mur, ou le plaque sur la table ou la barrière "
-                  "(de face ou de côté). Le curseur est la tolérance : jusqu'où Chris et l'ennemi peuvent être déplacés vers leurs "
-                  "places (ils y glissent au début du mouvement) ; plus il est grand, plus on peut être loin de l'obstacle.",
+                  "(de face ou de côté). Au bord d'une chute d'au moins 1,50 m, il le fait tomber dans le vide d'un coup de pied (l'ennemi à "
+                  "moins d'un mètre du bord), ou le pousse par-dessus la barrière s'il y en a une : l'ennemi tombe et meurt en bas (sans "
+                  "l'étourdir avec l'option « Poussées dans le vide sans étourdir l'ennemi »). Le "
+                  "curseur est la "
+                  "tolérance : jusqu'où Chris et "
+                  "l'ennemi peuvent être déplacés vers leurs places (ils y glissent au début du mouvement) ; plus il est grand, plus "
+                  "on peut être loin de l'obstacle.",
           .category = "Mêlée", .kind = Kind::Toggle,
           .set = [](bool on) {
               if (on && actors::InGame() && !PrepareWeskerMoves()) return false;
               if (on && (!EnsurePlayerRequestHook() || !EnsurePadQueryHooks())) return false;  // the checks on the game thread
+              if (on && !EnsureEnemyOnHitHook()) return false;  // RE9's pinned Majini let go at the Finisher's impact
               g_envWall = on;
               return true;
           },
           .available = Supported, .value = 80.0f, .valueMin = 10.0f, .valueMax = 300.0f, .valueFormat = "%.0f cm" });
     g_envWallFeature = &envWall;
+    g_envWallStyleFeature = &Add({ .id = "melee.env_wall_style", .name = "Exécutions contre un mur : RE6, RE9 ou les deux",
+          .help = "Avec « Exécutions contre le décor (RE6) » : les exécutions jouées contre un mur. RE6 : celle de Resident Evil 6 (la tête "
+                  "écrasée contre le mur). RE9 : les douze de Resident Evil Requiem, choisies selon la place du mur (devant Chris, à 45 "
+                  "degrés à sa gauche ou à sa droite) et l'ennemi de face ou de dos : Chris lui écrase la tête contre le mur avec le pied, "
+                  "ou l'y plaque d'un coup de pied (s'il survit, il reste plaqué, ouvert au Finisher) : la ligne « Exécution contre un "
+                  "mur (RE9) » de la mêlée libre (Leon RE9) décide. Elles passent une par une, dans l'ordre : la suivante qui "
+                  "tient à l'endroit où tu es. Les deux : RE6 ou RE9 au hasard. Les tables, les barrières et les chutes "
+                  "restent celles de RE6.",
+          .category = "Mêlée", .kind = Kind::Choice, .available = Supported,
+          .choose = [](int index) { return index >= 0 && index <= 2; },
+          .value = 1, .valueMin = 0, .valueMax = 2, .valueFormat = "%.0f",
+          .choices = { "RE6 seul", "RE9 seul", "RE6 et RE9 au hasard" } });
+    Add({ .id = "melee.env_critical", .name = "Exécutions contre un mur ou une barrière : coup critique à 100 %",
+          .help = "Les exécutions contre un mur, une table ou une barrière, celles de RE6 comme celles de RE9, font toujours un coup "
+                  "critique : la tête de l'ennemi explose et il meurt, quels que soient les réglages de leurs lignes dans la mêlée "
+                  "libre (dégâts, critique). Pour RE9, c'est toujours l'écrasement mortel, jamais le coup de pied qui plaque l'ennemi "
+                  "contre le mur. Réglable par personnage : coche-la seulement pour ceux dont les exécutions doivent être plus "
+                  "puissantes.",
+          .category = "Mêlée", .kind = Kind::Toggle,
+          .set = [](bool on) {
+              g_envCritical = on;
+              return true;
+          },
+          .available = Supported });
     Feature& envHeight = Add({ .id = "melee.re6_env_height", .name = "Exécutions d'une hauteur (RE6) : par le dessus et par le dessous",
-          .help = "Un Majini près du bord d'un rebord (70 cm à 1,40 m), au-dessus ou en dessous de Chris, lui-même près du bord : le prompt "
-                  "pour grimper ou pour sauter / descendre fait l'exécution de RE6 à la place, sans avoir à étourdir l'ennemi. Par le "
-                  "dessous Chris le tire du rebord et l'écrase au sol (de face ou de dos), par le dessus il lui saute dessus. Avec « Corps "
-                  "à corps sur la touche de tir », ce prompt passe sur la touche d'attaque tant qu'une exécution est possible. Le curseur "
-                  "est la tolérance : jusqu'où Chris et l'ennemi peuvent être déplacés vers leurs places. Seulement là où le jeu "
-                  "propose de grimper ou de descendre.",
+          .help = "Un Majini près du bord d'un rebord (70 cm à 1,40 m), au-dessus ou en dessous de Chris, lui-même près du bord : un prompt "
+                  "de corps à corps apparaît sur l'ennemi (étourdi, ou sans l'étourdir avec l'option ci-dessous, cochée par défaut) et "
+                  "fait l'exécution de RE6. Par le dessous Chris le tire du rebord et l'écrase au sol (de face ou de dos), par le dessus "
+                  "il lui saute dessus. Les prompts pour grimper et descendre restent ceux du jeu. Le curseur est la tolérance : "
+                  "jusqu'où Chris et l'ennemi peuvent être déplacés vers leurs places.",
           .category = "Mêlée", .kind = Kind::Toggle,
           .set = [](bool on) {
               if (on && actors::InGame() && !PrepareWeskerMoves()) return false;
@@ -2937,6 +3772,26 @@ void RegisterSwapFeatures() {
           },
           .available = Supported, .value = 80.0f, .valueMin = 10.0f, .valueMax = 300.0f, .valueFormat = "%.0f cm" });
     g_envHeightFeature = &envHeight;
+    Add({ .id = "melee.re6_env_free_drops", .name = "Poussées dans le vide sans étourdir l'ennemi",
+          .help = "Avec « Exécutions contre le décor (RE6) » : au bord d'une chute, le coup de pied dans le vide et la poussée par-dessus "
+                  "la barrière se font sans étourdir l'ennemi, sur un prompt de corps à corps qui apparaît sur lui dès que c'est "
+                  "possible. Décochée, il faut l'étourdir d'abord (comme les murs et les tables).",
+          .category = "Mêlée", .kind = Kind::Toggle,
+          .set = [](bool on) {
+              g_envFreeDrops = on;
+              return true;
+          },
+          .available = Supported });
+    Add({ .id = "melee.re6_env_free_heights", .name = "Exécutions d'une hauteur sans étourdir l'ennemi",
+          .help = "Avec « Exécutions d'une hauteur (RE6) » : par le dessus et par le dessous, l'exécution se fait sans étourdir "
+                  "l'ennemi, sur un prompt de corps à corps qui apparaît sur lui dès que c'est possible. Décochée, il faut l'étourdir "
+                  "d'abord.",
+          .category = "Mêlée", .kind = Kind::Toggle,
+          .set = [](bool on) {
+              g_envFreeHeights = on;
+              return true;
+          },
+          .available = Supported, .defaultOn = true });
     // Melee Swap (input actions) then Melee Moves Swap (prompts). Sites: research/melee_slots.txt.
     AddSlot("melee.move_forward", "Échange : Avancer (Move Forward)", { { 0x75D437, 0x02, 0x02 } });
     AddSlot("melee.move_back", "Échange : Reculer (Move Backwards)", { { 0x75D61D, 0x06, 0x06 } });
@@ -3007,7 +3862,7 @@ void RegisterSwapFeatures() {
                     return false;
                 }
                 if (InLevel() && !ResourceLoaded(mem::Rva(kTypeMotionList), s.motion) && !kAnimSetArchives[index - 1]) {
-                    self->lastError = std::string("animations de ") + s.name + " absentes de ce niveau";
+                    self->lastError = std::string(i18n::Tr("animations de ")) + s.name + i18n::Tr(" absentes de ce niveau");
                     static int lastLogged = -1;
                     if (lastLogged != index) LOG("anim swap %s: %s not loaded in this level", anims->id, s.motion);
                     lastLogged = index;
@@ -3060,6 +3915,7 @@ void RegisterSwapFeatures() {
     OnFrame(UpdateCostumeLists);
     std::vector<std::string> chars = { "Par défaut" };
     for (const char* c : kCharNames) chars.push_back(c);
+    for (int i = 0; i < Re6CharacterCount(); ++i) chars.push_back(Re6CharacterName(i));  // re6_chars.cpp
     std::vector<std::string> costumes = { "Par défaut" };
     for (int i = 1; i <= 10; ++i) costumes.push_back("Costume " + std::to_string(i));  // replaced by names in game
     for (int player = 0; player < 2; ++player) {
@@ -3078,6 +3934,17 @@ void RegisterSwapFeatures() {
               .tick = [player] { FreezeCharSwap(player); },
               .available = Supported,
               .choose = [player](int index) {
+                  constexpr int kRe5 = static_cast<int>(std::size(kCharNames));
+                  if (index > kRe5) {  // an imported character (re6_chars.cpp) on its base: Chris for a man, Jill for a woman
+                      const int re6 = index - kRe5 - 1;
+                      if (re6 >= Re6CharacterCount()) return false;
+                      if (!EnsureLoadListHook()) return false;
+                      if (Re6Selected(player) != re6) Re6Select(player, re6, 0);
+                      g_charSwap[player].character = Re6CharacterFemale(re6) ? 3 : 1;  // Jill (her first costume) / Chris
+                      g_charSwap[player].costume = 0;
+                      return ApplyCharSwap(player);
+                  }
+                  Re6Select(player, -1, 0);
                   g_charSwap[player].character = index;
                   return ApplyCharSwap(player);
               },
@@ -3091,6 +3958,10 @@ void RegisterSwapFeatures() {
               .tick = [player] { FreezeCharSwap(player); },
               .available = Supported,
               .choose = [player](int index) {
+                  if (const int re6 = Re6Selected(player); re6 >= 0) {  // its costumes: another archive, the base's own costume
+                      Re6Select(player, re6, index > 0 ? index - 1 : 0);
+                      return true;
+                  }
                   g_charSwap[player].costume = index;
                   return ApplyCharSwap(player);
               },
@@ -3205,7 +4076,9 @@ void RegisterSwapFeatures() {
     for (const DodgeStyle& style : kDodgeStyles) styles.push_back(style.name);
     const char* const styleHelp =
         "Les esquives jouées dans chaque direction. Dodge RE5 : celles du jeu (Quick Duck sur place, roulades). Dodge "
-        "RE6 et Dodge step : celles de RE5 pour l'instant. Dodge Leon : celles de RE5, avec le saut arrière de Leon (RE4) "
+        "RE6 : celles de RE5 pour l'instant. Dodge step : les esquives de Jill dans Resident Evil 3 Remake (en visant, ses esquives "
+        "au pistolet), le Quick Duck sur place ; une esquive parfaite devient celle de RE3. Dodge RE3 : les esquives parfaites de "
+        "Jill (ses roulades). Dodge Leon : celles de RE5, avec le saut arrière de Leon (RE4) "
         "vers l'arrière. Dodge Jill : la rondade en avant, le flip arrière en arrière, ses roues sur les côtés et sa pose "
         "de garde sur place. Dodge Wesker : sa série de coups de pied de fin d'esquive en avant, ses esquives arrière, "
         "gauche et droite, et son esquive basse sur place.";
@@ -3215,11 +4088,15 @@ void RegisterSwapFeatures() {
     std::vector<std::string> styleChoices = { "Aucune" };
     styleChoices.insert(styleChoices.end(), styles.begin(), styles.end());
     static constexpr int kDefaultStyle[kCharacterCount] = { 0, 3, 4, 5, 0, 0, 0, 0 };
-    for (int c = 0; c < kCharacterCount; ++c) {
+    // Every settings row (settings_rows.hpp): an imported character's start as its base character's saved ones (Chris / Jill: what it
+    // used before it had its own).
+    for (int c = 0; c < SettingsRowCount(); ++c) {
         g_dodgeStyleOf[c] = -1;  // as the choice's index 0 until it is applied
         g_aimDodgeStyleOf[c] = -1;
-        const std::string who = kCharacterNames[c];
-        Add({ .id = std::string("melee.dodge_style_") + kCharacterKeys[c], .name = "Esquive de " + who,
+        const std::string who = SettingsRowName(c), key = SettingsRowKey(c), baseKey = SettingsRowKey(SettingsRowBase(c));
+        const bool imported = c >= kCharacterCount;
+        const float dodgeDefault = static_cast<float>(kDefaultStyle[SettingsRowBase(c)] + 1);
+        Add({ .id = "melee.dodge_style_" + key, .name = "Esquive de " + who,
               .help = "Le style de l'esquive (raccourcis « Esquive » et touches fixes) quand le joueur 1 joue " + who +
                       ". « Aucune » : " + who + " ne peut pas esquiver avec les raccourcis du trainer. " + styleHelp,
               .category = "Dodge par personnage", .kind = Kind::Choice, .available = Supported,
@@ -3227,9 +4104,9 @@ void RegisterSwapFeatures() {
                   g_dodgeStyleOf[c] = index - 1;
                   return true;
               },
-              .value = static_cast<float>(kDefaultStyle[c] + 1), .valueMin = 0,
+              .value = imported ? SavedSettingValue("melee.dodge_style_" + baseKey, dodgeDefault) : dodgeDefault, .valueMin = 0,
               .valueMax = static_cast<float>(styleChoices.size() - 1), .valueFormat = "%.0f", .choices = styleChoices });
-        Add({ .id = std::string("melee.aim_dodge_style_") + kCharacterKeys[c], .name = "Esquive en visant de " + who,
+        Add({ .id = "melee.aim_dodge_style_" + key, .name = "Esquive en visant de " + who,
               .help = "Le style de l'esquive en visant quand le joueur 1 joue " + who + ". « Aucune » : " + who +
                       " ne peut pas esquiver en visant. " + styleHelp,
               .category = "Dodge par personnage", .kind = Kind::Choice, .available = Supported,
@@ -3237,31 +4114,37 @@ void RegisterSwapFeatures() {
                   g_aimDodgeStyleOf[c] = index - 1;
                   return true;
               },
-              .value = 1, .valueMin = 0, .valueMax = static_cast<float>(styleChoices.size() - 1), .valueFormat = "%.0f",
-              .choices = styleChoices });
+              .value = imported ? SavedSettingValue("melee.aim_dodge_style_" + baseKey, 1.0f) : 1.0f, .valueMin = 0,
+              .valueMax = static_cast<float>(styleChoices.size() - 1), .valueFormat = "%.0f", .choices = styleChoices });
     }
     // The RE6 melee per character (user, 2026-11-09: "not a general option in the free melee tab but one in each character's tab, so I
     // tick it for each one and give each one his combo: Chris Chris's, Sheva none, Jill Helena's, Wesker Jake's"; the sprint attack
     // "a choice between the shoulder and the jump kick so I can give it to anyone", the elbow "choose between the two or randomise").
-    for (int c = 0; c < kCharacterCount; ++c) {
-        const std::string who = kCharacterNames[c];
+    // Every settings row, the imported characters' (shown in their Échanges sub-tab) starting as their base character's.
+    for (int c = 0; c < SettingsRowCount(); ++c) {
+        const std::string who = SettingsRowName(c), key = SettingsRowKey(c), baseKey = SettingsRowKey(SettingsRowBase(c));
         const std::string category = "RE6 · " + who;
-        const bool woman = c == 1 || c == 2 || c == 5 || c == 7;
-        Add({ .id = std::string("melee.re6_combo_") + kCharacterKeys[c], .name = "Corps à corps RE6 de " + who,
+        const bool woman = SettingsRowFemale(c), imported = c >= kCharacterCount;
+        // An option's start: its own default, or the base character's saved choice for an imported one.
+        const auto start = [&](const char* prefix, float own) { return imported ? SavedSettingValue(prefix + baseKey, own) : own; };
+        const auto startOn = [&](const char* prefix) { return imported && SavedSettingOn(prefix + baseKey, false); };
+        Add({ .id = "melee.re6_combo_" + key, .name = "Corps à corps RE6 de " + who,
               .help = "La touche d'attaque sans viser, un ennemi proche : 1er coup (il sursaute, sans prompt), appuyer encore : 2e coup, "
                       "plus fort, qui ouvre le prompt choisi (RE6 (commun)) ; sur un ennemi déjà sonné, un finisher. En reculant : "
                       "le coup de coude arrière ; en sprint : l'attaque en sprint ; sans endurance : un coup sans prompt ; avec une "
                       "arme à deux mains : ses coups ; une caisse devant au lieu d'un ennemi : la casser. Sans ennemi proche, la "
-                      "touche garde ses autres usages (tir rapide, tir sans viser...). Aucun : la mêlée RE6 est désactivée pour " + who + ".",
+                      "touche garde ses autres usages (tir rapide, tir sans viser...). Aucun : la mêlée RE6 est désactivée pour " + who + ", sauf "
+                      "l'attaque en sprint, qui a son propre choix (« Aucune » pour l'enlever aussi).",
               .category = category, .kind = Kind::Choice, .available = Supported,
               .choose = [c](int index) {
                   SetRe6MeleeChoice(0, c, index);
                   return true;
               },
-              .value = 0, .valueMin = 0, .valueMax = 5, .valueFormat = "%.0f",
+              .value = start("melee.re6_combo_", 0.0f), .valueMin = 0, .valueMax = 7, .valueFormat = "%.0f",
+              // The RE5 combos (user, 2026-12-01): Chris's / Sheva's four blows on Wesker, the last one strong.
               .choices = { "Aucun (corps à corps du jeu)", "Combo de Chris (RE6)", "Combo de Leon (RE6)", "Combo d'Helena (RE6)",
-                           "Combo de Jake (RE6)", "Combo de Sherry (RE6)" } });
-        Add({ .id = std::string("melee.re6_finisher_") + kCharacterKeys[c], .name = "Finisher RE6 de " + who,
+                           "Combo de Jake (RE6)", "Combo de Sherry (RE6)", N_("Combo de Chris (RE5)"), N_("Combo de Sheva (RE5)") } });
+        Add({ .id = "melee.re6_finisher_" + key, .name = "Finisher RE6 de " + who,
               .help = "La touche d'attaque sur un Majini déjà sonné (le 2e coup, une glissade, un tir rapide, un tir qui le fait "
                       "vaciller...) : ce finisher. « Celui du combo » : le finisher du personnage de RE6 dont " + who +
                       " a le combo.",
@@ -3270,44 +4153,49 @@ void RegisterSwapFeatures() {
                   SetRe6MeleeChoice(6, c, index);
                   return true;
               },
-              .value = 0, .valueMin = 0, .valueMax = 9, .valueFormat = "%.0f",
+              .value = start("melee.re6_finisher_", 0.0f), .valueMin = 0, .valueMax = 9, .valueFormat = "%.0f",
               .choices = { "Celui du combo", "Finisher Front du jeu", "Finisher de Chris (RE6)", "Finisher de Leon (RE6)",
                            "Finisher d'Helena (RE6)", "Finisher de Piers (RE6)", "Finisher de Jake (RE6)",
                            "Finisher de Sherry (RE6)", "Finisher d'Ada (RE6)", "Finisher de l'agent (RE6)" } });
-        Add({ .id = std::string("melee.re6_sprint_") + kCharacterKeys[c], .name = "Attaque en sprint RE6 de " + who,
-              .help = "Pendant le sprint, la touche d'attaque près d'un ennemi (4 m) : ce coup.",
+        Add({ .id = "melee.re6_sprint_" + key, .name = "Attaque en sprint RE6 de " + who,
+              .help = "Pendant le sprint, la touche d'attaque : ce coup (sur l'ennemi le plus proche à 4 m, sinon droit devant), avant le "
+                      "couteau rapide, le tir sans viser et les tirs rapides sur cette touche, même avec « Aucun » comme combo RE6. "
+                      "Aucune : pas d'attaque en sprint (avec un combo, la touche fait alors les autres coups RE6).",
               .category = category, .kind = Kind::Choice, .available = Supported,
               .choose = [c](int index) {
                   SetRe6MeleeChoice(1, c, index);
                   return true;
               },
-              .value = woman ? 1.0f : 0.0f, .valueMin = 0, .valueMax = 2, .valueFormat = "%.0f",
-              .choices = { "Coup d'épaule", "Coup de pied sauté", "Variante (n° 36)" } });
-        Add({ .id = std::string("melee.re6_sprint_random_") + kCharacterKeys[c], .name = "Attaque en sprint RE6 de " + who + " : aléatoire",
-              .help = "Cochée : à chaque attaque en sprint, l'un des trois coups au hasard (épaule, coup de pied sauté, variante).",
+              .value = start("melee.re6_sprint_", woman ? 1.0f : 0.0f), .valueMin = 0, .valueMax = 4, .valueFormat = "%.0f",
+              // (user, 2026-11-29: the third, RE6's sprint attack n° 36 "with no real name", is a flying knee)
+              .choices = { "Coup d'épaule", "Coup de pied sauté", "Coup de genou sauté", "Coup de pied en course de Leon (RE9)",
+                           "Aucune" } });
+        Add({ .id = "melee.re6_sprint_random_" + key, .name = "Attaque en sprint RE6 de " + who + " : aléatoire",
+              .help = "Cochée : à chaque attaque en sprint, l'un des quatre coups au hasard (épaule, coup de pied sauté, coup de genou sauté, "
+                      "coup de pied en course de Leon de RE9).",
               .category = category, .kind = Kind::Toggle,
               .set = [c](bool on) {
                   SetRe6MeleeChoice(4, c, on ? 1 : 0);
                   return true;
               },
-              .available = Supported });
-        Add({ .id = std::string("melee.re6_elbow_") + kCharacterKeys[c], .name = "Coup de coude arrière RE6 de " + who,
+              .available = Supported, .defaultOn = startOn("melee.re6_sprint_random_") });
+        Add({ .id = "melee.re6_elbow_" + key, .name = "Coup de coude arrière RE6 de " + who,
               .help = "La touche d'attaque en reculant (direction arrière tenue) : ce coup de coude vers l'arrière.",
               .category = category, .kind = Kind::Choice, .available = Supported,
               .choose = [c](int index) {
                   SetRe6MeleeChoice(2, c, index);
                   return true;
               },
-              .value = 0, .valueMin = 0, .valueMax = 1, .valueFormat = "%.0f",
+              .value = start("melee.re6_elbow_", 0.0f), .valueMin = 0, .valueMax = 1, .valueFormat = "%.0f",
               .choices = { "Coup de coude (n° 30)", "Variante (n° 31)" } });
-        Add({ .id = std::string("melee.re6_elbow_random_") + kCharacterKeys[c], .name = "Coup de coude arrière RE6 de " + who + " : aléatoire",
+        Add({ .id = "melee.re6_elbow_random_" + key, .name = "Coup de coude arrière RE6 de " + who + " : aléatoire",
               .help = "Cochée : à chaque attaque en reculant, l'un des deux coups de coude au hasard.",
               .category = category, .kind = Kind::Toggle,
               .set = [c](bool on) {
                   SetRe6MeleeChoice(5, c, on ? 1 : 0);
                   return true;
               },
-              .available = Supported });
+              .available = Supported, .defaultOn = startOn("melee.re6_elbow_random_") });
     }
     // RE6's slide (user, 2026-11-08): the aim pressed during the sprint.
     Add({ .id = "player.re6_slide", .name = "Glissade (RE6)",
@@ -3356,14 +4244,17 @@ void RegisterSwapFeatures() {
                   "les esquives du style de son personnage, tableau ci-dessus). Avec « Endurance stricte », elle coûte le "
                   "curseur de l'esquive jouée.",
           .category = "Dodge", .kind = Kind::Action,
-          .run = [] { return PlayDodge(); },
+          .run = [] { return ShortcutPlayer() ? PlayDodgeP2(-1, false) : PlayDodge(); },
           .available = [] { return actors::InGame(); },
           .hotkeyIgnored = [] {
               if (!s_dodgeNotAiming) return false;
-              const uintptr_t p = actors::Player(0);
+              const uintptr_t p = actors::Player(ShortcutPlayer());
               uint32_t current = 0;
-              return p && mem::Read(p + 0x10E0, current) && AimingWith(current);
-          } });
+              if (!p || !mem::Read(p + 0x10E0, current)) return false;
+              if (ShortcutPlayer()) return current == 0x1B || current == 0x1C || current == 0x1E || (current >= 0x22 && current <= 0x27 && current != 0x24);
+              return AimingWith(current);
+          },
+          .anyPlayer = true });
     Add({ .id = "melee.free_dodge_not_aiming", .name = "Esquive (sur place / roulade) : ignorée en visant",
           .help = "Le raccourci « Esquive (sur place / roulade) » ne fait rien pendant la visée (arme ou couteau) : sa touche "
                   "peut alors servir à une option qui ne marche qu'en visant, comme « Se baisser en visant (pose figée) ». "
@@ -3380,8 +4271,9 @@ void RegisterSwapFeatures() {
                   "de son personnage, tableau ci-dessus). Avec « Endurance stricte », elle coûte le curseur de l'esquive "
                   "jouée.",
           .category = "Dodge", .kind = Kind::Action,
-          .run = [] { return PlayAimDodge(); },
-          .available = [] { return actors::InGame(); } });
+          .run = [] { return ShortcutPlayer() ? PlayDodgeP2(-1, true) : PlayAimDodge(); },
+          .available = [] { return actors::InGame(); },
+          .anyPlayer = true });
     static constexpr struct { const char* id; const char* name; uint8_t action; } kDodges[] = {
         { "melee.free_dodge_duck", "Esquive sur place (Quick Duck)", 0x50 },
         { "melee.free_dodge_forward", "Roulade avant", 0x51 },
@@ -3395,8 +4287,9 @@ void RegisterSwapFeatures() {
               .help = "Chris fait cette esquive tout de suite, quelle que soit sa direction de déplacement. Le curseur : son "
                       "coût avec « Endurance stricte » (tout à gauche, « blocage seul » : elle arrête seulement le remplissage).",
               .category = "Dodge", .kind = Kind::Action,
-              .run = [action] { return PlayFixedDodge(action); },
+              .run = [action] { return ShortcutPlayer() ? PlayDodgeP2(action, false) : PlayFixedDodge(action); },
               .available = [] { return actors::InGame(); },
+              .anyPlayer = true,
               .value = 200, .valueMin = -100, .valueMax = 2000, .valueFormat = "%.0f pts (stricte)", .negativeText = "blocage seul" });
     }
     Feature& cooldown = Add({ .id = "melee.dodge_cooldown", .name = "Esquives : temps de recharge",
@@ -3414,17 +4307,21 @@ void RegisterSwapFeatures() {
         Feature* const fp = &cooldown;
         cooldown.tick = [fp] { g_dodgeCooldown.store(fp->value, std::memory_order_relaxed); };
     }
-    AddPanel("Mêlée", DrawMeleePanel,
-             { "Mêlée", "Mêlée libre", "Mêlée libre Chris", "Mêlée libre Sheva", "Mêlée libre Jill", "Mêlée libre Wesker", "Mêlée libre Josh",
+    std::vector<std::string> categories = { "Mêlée", "Mêlée libre", "Mêlée libre Chris", "Mêlée libre Sheva", "Mêlée libre Jill", "Mêlée libre Wesker", "Mêlée libre Josh",
                "Mêlée libre Barry", "Mêlée libre Rebecca", "Mêlée libre Excella", "Mêlée libre Leon",
-               "Mêlée libre Leon Remake", "Mêlée libre HUNK", "Dodge", "Dodge par personnage", "Automatisation", "Test RE6",
+               "Mêlée libre Leon Remake", "Mêlée libre Ada Remake", "Mêlée libre Leon RE9", "Mêlée libre HUNK", "Mêlée libre Krauser", "Dodge", "Dodge par personnage", "Automatisation",
                "Mêlée libre Leon RE6", "Mêlée libre Helena RE6", "Mêlée libre Jake RE6", "Mêlée libre Ada RE6",
                "Mêlée libre Chris RE6", "Mêlée libre Piers RE6", "Mêlée libre Sherry RE6", "Mêlée libre RE6", "Réglages RE6", "RE6 · Chris", "RE6 · Sheva", "RE6 · Jill", "RE6 · Wesker",
                "RE6 · Josh", "RE6 · Excella", "RE6 · Barry", "RE6 · Rebecca",
                // per_character.cpp: the swap page per character, the originals hidden
                "Mêlée · Chris", "Mêlée · Sheva", "Mêlée · Jill", "Mêlée · Wesker", "Mêlée · Josh", "Mêlée · Excella", "Mêlée · Barry",
                "Mêlée · Rebecca", "Mêlée · Leon", "Mêlée · Helena", "Mêlée · Piers", "Mêlée · Jake", "Mêlée · Sherry", "Mêlée · Ada",
-               "Mêlée · Agent", "Mêlée (global)" },
-             true);
+               "Mêlée · Agent", "Mêlée (global)" };
+    // The imported characters' own (settings_rows.hpp: their Échanges sub-tab holds both).
+    for (int row = kCharacterCount; row < SettingsRowCount(); ++row) {
+        categories.push_back(std::string("Mêlée · ") + SettingsRowName(row));
+        categories.push_back(std::string("RE6 · ") + SettingsRowName(row));
+    }
+    AddPanel("Mêlée", DrawMeleePanel, std::move(categories), true);
 }
 }

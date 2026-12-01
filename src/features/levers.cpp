@@ -900,7 +900,7 @@ void RegisterLevers() {
         return true;
     };
     floor.tick = [floorFeature] { g_floorSeconds.store(floorFeature->value, std::memory_order_relaxed); };
-    OnHud(DrawCountdown);
+    OnHud(HudKind::Prompt, DrawCountdown);
     OnRestore([] {
         g_partnerLeaves.Restore();
         g_chainAnyPost.Restore();

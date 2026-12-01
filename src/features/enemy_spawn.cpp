@@ -186,10 +186,10 @@ void PlaceSpawned() {
 
 const char* DisplayName(const std::string& cls) {
     static const std::map<std::string, const char*> kNames = {
-        { "uEm10", "Majini" }, { "uEm11", "Majini (variante)" }, { "uEm12", "Majini (village)" },
-        { "uEm13", "Gros Majini" }, { "uEm20", "Bourreau" }, { "uEm22", "Majini tronçonneuse" },
-        { "uEm23", "Majini Gatling" }, { "uEm24", "Majini géant" }, { "uEm30", "Adjule (chien)" },
-        { "uEm32", "Licker" }, { "uEm34", "Reaper" }, { "uEm62", "Poulet" }, { "uEm80", "Wesker" }, { "uEm83", "Jill" },
+        { "uEm10", "Majini" }, { "uEm11", N_("Majini (variante)") }, { "uEm12", N_("Majini (village)") },
+        { "uEm13", N_("Gros Majini") }, { "uEm20", N_("Bourreau") }, { "uEm22", N_("Majini tronçonneuse") },
+        { "uEm23", "Majini Gatling" }, { "uEm24", N_("Majini géant") }, { "uEm30", N_("Adjule (chien)") },
+        { "uEm32", "Licker" }, { "uEm34", "Reaper" }, { "uEm62", N_("Poulet") }, { "uEm80", "Wesker" }, { "uEm83", "Jill" },
     };
     const auto it = kNames.find(cls);
     return it == kNames.end() ? nullptr : it->second;
@@ -221,7 +221,7 @@ void DrawSpawnTable() {
             ImGui::TableNextRow();
             ImGui::TableSetColumnIndex(0);
             const char* name = DisplayName(cls);
-            ImGui::TextUnformatted(name ? name : cls.c_str());
+            ImGui::TextUnformatted(name ? i18n::Tr(name) : cls.c_str());
             ImGui::TableSetColumnIndex(1);
             ImGui::TextUnformatted(cls.c_str());
             ImGui::TableSetColumnIndex(2);

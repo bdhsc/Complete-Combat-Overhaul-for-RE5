@@ -138,7 +138,7 @@ void RegisterJillDevice() {
               return true;
           },
           .available = [] { return game::IsSupported(); } });
-    OnHud(DrawDevice);
+    OnHud(HudKind::Hud, DrawDevice);
     Add({ .id = "enemy.jill_keeps_health", .name = "Figer la vie de Jill",
           .help = "Jill (les deux parties du combat) ne perd plus de vie : une balle qui rate le device ne la tue pas, ni les "
                   "coups du trainer. Elle réagit toujours aux coups, et son device s'abîme normalement.",
