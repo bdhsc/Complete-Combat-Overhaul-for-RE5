@@ -1,2 +1,10 @@
-cebd41440d92e1fc669cbc74b7284834d5b7d4ca3bc80312fab0b37ec817bf50  RE5Trainer.dll
-0a9d449f2ca296623b30eb007f1056b3a322a707cd3d4210bc113b49101f9b79  RE5TrainerLoader.exe
+v2.3 locally supplied packages prepared 2026-12-02. The full local ZIP was refreshed after the initial GitHub upload; the initial GitHub Full ZIP hash is listed separately below.
+f68f9749659b956cd12993286cc364f5defbb1f2d332afb8e41eb87a791a2c63  RE5TrainerPlus_v1.0.zip
+8f3419a8e996c60911c11e9ccbad7fbdcfef1566dca2730bcdca4b909a6c38c3  RE5TrainerPlus_v1.0.zip::RE5Trainer.dll
+eb4c2ac31aea48ddf7672ec3e4709e6e04b8096d9009ae8223b9ccea500bfe96  RE5TrainerPlus_v1.0.zip::RE5TrainerLoader.exe
+8868929c9fe786f80fb5005f1c02c39bfee6b0487c4fb1af223e5ece915a6a43  RE5TrainerPlus_v1.0_sans_RE_Engine.zip
+8f3419a8e996c60911c11e9ccbad7fbdcfef1566dca2730bcdca4b909a6c38c3  RE5TrainerPlus_v1.0_sans_RE_Engine.zip::RE5Trainer.dll
+eb4c2ac31aea48ddf7672ec3e4709e6e04b8096d9009ae8223b9ccea500bfe96  RE5TrainerPlus_v1.0_sans_RE_Engine.zip::RE5TrainerLoader.exe
+
+649112fbe1b1c6d17858d6c7551c282e2bee4247d6c6879daddfa26319888a23  GitHub::Complete-Combat-Overhaul-for-RE5-v2.3.zip
+8868929c9fe786f80fb5005f1c02c39bfee6b0487c4fb1af223e5ece915a6a43  GitHub::Complete-Combat-Overhaul-for-RE5-v2.3-Lite-No-RE-Engine.zip

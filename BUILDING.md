@@ -1,4 +1,4 @@
-# Building RE5 Trainer+ v1.0
+# Building Complete Combat Overhaul for RE5 v2.3
 
 ## Prerequisites
 
@@ -13,7 +13,7 @@ Dear ImGui and MinHook sources are included. No package downloads, game files, e
 Open a PowerShell terminal where `cmake` is available and change to the repository root:
 
 ```powershell
-cmake -S . -B build -G "Visual Studio 18 2026" -A Win32
+cmake -S . -B build -G "Visual Studio 18 2026" -A Win32 -DRE5TP_PUBLIC=ON
 cmake --build build --config Release --target RE5Trainer RE5TrainerLoader
 ```
 

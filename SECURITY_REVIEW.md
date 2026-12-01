@@ -18,13 +18,13 @@ This document explains intentional behavior to help a reviewer investigate detec
 
 The trainer intentionally accesses and modifies the running game's process memory. It stores its own data under `%LOCALAPPDATA%\RE5TrainerPlus`, including settings, logs, diagnostic exports, bridge files and runtime data. Inventory, money and character options can affect the game's saved state through the game itself.
 
-The file-based test bridge and diagnostic functionality are included in the original first-party source snapshot. They have not been removed to make the review build appear different from the release implementation.
+The source includes diagnostic and test functionality. Configure RE5TP_PUBLIC=ON for the public variant; the Diagnostic menu and options requiring another modder's files are excluded by that build setting.
 
 ## Material available for review
 
 - Buildable source and build steps.
 - License notices for included dependencies.
-- SHA-256 hashes of the two release executables from `RE5TrainerPlus_v1.0.zip` as it existed when this source snapshot was prepared.
+- SHA-256 hashes of the supplied v2.3 package archives and their executable files.
 - Local build verification in `BUILD_VERIFICATION.md`.
 
 No scan verdict is inferred from these documents. Any review should refer to the exact uploaded binary hashes and the actual scanner report.

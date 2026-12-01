@@ -47,6 +47,7 @@ add_library(RE5Trainer SHARED
   src/features/knife.cpp
   src/features/quick_knife.cpp
   src/features/parry.cpp
+  src/features/parry_reactions.cpp
   src/features/combo.cpp
   src/features/beta_anims.cpp
   src/features/pickup.cpp
@@ -57,8 +58,10 @@ add_library(RE5Trainer SHARED
   src/features/enemy_spawn.cpp
   src/features/re6_motions.cpp
   src/features/melee_tuning.cpp
+  src/features/dual_pistols.cpp
   src/features/time_speed.cpp
   src/features/wesker_moves.cpp
+  src/features/gun_finisher.cpp
   src/features/hud_colors.cpp
   src/features/wesker_boss.cpp
   src/features/stamina.cpp
@@ -69,6 +72,7 @@ add_library(RE5Trainer SHARED
   src/features/obstacle_climb.cpp
   src/features/env_exec.cpp
   src/features/per_character.cpp
+  src/features/re6_chars.cpp
   src/features/final_fight.cpp
   src/features/boat.cpp
   src/features/raft.cpp
@@ -76,9 +80,15 @@ add_library(RE5Trainer SHARED
   src/features/knife_icon.cpp
   src/features/perfect_dodge.cpp
   src/features/shell_reload.cpp
+  src/features/whetstone.cpp
+  src/features/new_weapons.cpp
+  src/features/custom_models.cpp
   src/features/jill_device.cpp
   src/features/forced_death.cpp
   src/features/rocket_catch.cpp
+  src/features/ndesu_foot.cpp
+  src/features/arena_crates.cpp
+  src/features/re9_reticle.cpp
   src/common/actors.cpp
   src/common/tracer.cpp
   src/common/crashlog.cpp
@@ -88,6 +98,12 @@ target_include_directories(RE5Trainer PRIVATE src)
 target_link_libraries(RE5Trainer PRIVATE imgui minhook d3d9 dinput8 dxguid version user32 gdi32 shell32 winmm)
 # A map of the DLL (crash.log addresses -> functions: build/Release/RE5Trainer.map).
 target_link_options(RE5Trainer PRIVATE /MAP)
+# The public release (user, 2026-11-12: "remove the beta throw from the shared version, not from mine; remove the Diagnostic tab from
+# the public version, the diagnostics only in my test version"): configured in build_public with -DRE5TP_PUBLIC=ON.
+option(RE5TP_PUBLIC "Public release: no research (Diagnostic) options, no option needing another modder's files" OFF)
+if(RE5TP_PUBLIC)
+  target_compile_definitions(RE5Trainer PRIVATE RE5TP_PUBLIC=1)
+endif()
 
 add_executable(RE5TrainerLoader WIN32 src/loader/loader.cpp)
 target_link_libraries(RE5TrainerLoader PRIVATE user32 shell32)
