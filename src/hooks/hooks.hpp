@@ -14,7 +14,8 @@ int FastBurstFrame();  // the picture being kept now (0..count-1), -1 when none 
 bool RequestFastBurstWhole(int count, int shrink, int stride = 1);  // stride: one picture kept in `stride`
 bool InstallDInput();  // IDirectInputDevice8::GetDeviceState / GetDeviceData (input blocking while the menu is open)
 unsigned long long LastDInputMouseRead();  // GetTickCount64 of the game's last DirectInput mouse read (0 = never)
-long TakeRawMouseX();  // horizontal raw mouse counts the game received since the last call (menu closed)
+long TakeRawMouseX();
+long TakeRawMouseXPlayer2();  // the same counts while the mouse is player 2's (local co-op), else 0  // horizontal raw mouse counts the game received since the last call (menu closed)
 void FreezeLook(bool on);
 void HidePadRightX(bool on);  // hide the pad's right stick horizontal axis from the game (menu closed)
 void HidePadRightXForAim(bool on);  // the same for the pad's mouse-like aim (camera.cpp / movement.cpp), its own source

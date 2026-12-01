@@ -7,6 +7,7 @@
 #include <windows.h>
 #include <dinput.h>
 #include <xinput.h>
+#include <intrin.h>
 #include <MinHook.h>
 
 #include <atomic>
@@ -256,13 +257,23 @@ void FilterPad(DWORD result, XINPUT_STATE* state) {
     }
     if (LookFrozen()) state->Gamepad.sThumbRX = state->Gamepad.sThumbRY = 0;
 }
+// Research (local co-op with two pads, 2026-11-19): which code reads which XInput user, once per user, return address and result
+// (0 connected, 1167 not): the game's pad index -> XInput user mapping is not known yet (MODLOG "Local co-op...").
+void NotePadReader(const char* which, DWORD user, DWORD result, void* from) {
+    static std::atomic<uint32_t> seen{ 0 };
+    const uint32_t bit = 1u << ((user & 7) * 2 + (result == ERROR_SUCCESS ? 1 : 0));
+    if (seen.fetch_or(bit) & bit) return;
+    LOG("xinput research: %s user %lu read from %p, result %lu", which, user, from, result);
+}
 DWORD WINAPI PadState(DWORD user, XINPUT_STATE* state) {
     const DWORD result = g_padState(user, state);
+    NotePadReader("XInputGetState", user, result, _ReturnAddress());
     FilterPad(result, state);
     return result;
 }
 DWORD WINAPI PadStateEx(DWORD user, XINPUT_STATE* state) {
     const DWORD result = g_padStateEx(user, state);
+    NotePadReader("XInputGetStateEx", user, result, _ReturnAddress());
     FilterPad(result, state);
     return result;
 }
@@ -319,7 +330,9 @@ bool InstallDInput() {
     return ok;
 }
 
-long TakeRawMouseX() { return g_rawMouseX.exchange(0); }
+// Player 1's readers (the mouse turning of his options): nothing while the mouse is player 2's (local co-op, hotkeys::OtherPlayerKeyboard).
+long TakeRawMouseX() { return hotkeys::OtherPlayerKeyboard() ? 0 : g_rawMouseX.exchange(0); }
+long TakeRawMouseXPlayer2() { return hotkeys::OtherPlayerKeyboard() ? g_rawMouseX.exchange(0) : 0; }
 void HidePadRightX(bool on) { g_padRightXHidden = on; }
 void HidePadRightXForAim(bool on) { g_padRightXHiddenAim = on; }
 void HidePadLeftForAim(bool on) { g_padLeftHiddenAim = on; }
