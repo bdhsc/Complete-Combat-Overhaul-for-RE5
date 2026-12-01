@@ -27,6 +27,10 @@ using i18n::Tr;
 // A tab's label in the current language, its ImGui id the French name (the tab stays selected across languages).
 std::string TabLabel(const std::string& french) { return Tr(french) + "###" + french; }
 IDirect3DDevice9* g_device = nullptr;  // the device ImGui is bound to
+// WantSceneCopy / SceneCopy: the game's picture copied for a screen effect (render thread; default pool, released before a Reset).
+IDirect3DTexture9* g_scene = nullptr;
+UINT g_sceneW = 0, g_sceneH = 0;
+bool g_sceneWanted = false, g_sceneReady = false, g_sceneLogged = false;
 HWND g_window = nullptr;
 WNDPROC g_originalWndProc = nullptr;
 bool g_open = false;
@@ -73,7 +77,9 @@ bool Init(IDirect3DDevice9* device) {
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr;  // our own settings.ini
     io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
-    io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\segoeui.ttf", 17.0f);
+    // Latin, the general punctuation (dashes, the ellipsis) and the infinity sign (an indestructible knife's resistance: fire_rate.cpp).
+    static const ImWchar kRanges[] = { 0x0020, 0x00FF, 0x2010, 0x2027, 0x221E, 0x221E, 0 };
+    io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\segoeui.ttf", 17.0f, nullptr, kRanges);
     if (io.Fonts->Fonts.empty()) io.Fonts->AddFontDefault();
 
     ImGui::StyleColorsDark();
@@ -256,9 +262,17 @@ void FeatureRow(features::Feature& f) {
             dirty = nullptr;
         }
     }
+    if (f.subLabel) {  // its second checkbox (Feature::subLabel)
+        ImGui::SameLine();
+        bool sub = f.sub;
+        if (ImGui::Checkbox((std::string(Tr(f.subLabel)) + "##sub").c_str(), &sub)) {
+            f.sub = sub;
+            settings::SaveFeature(f);
+        }
+    }
     if (!f.lastError.empty()) {
         ImGui::SameLine();
-        ImGui::TextColored(ImVec4(1, 0.4f, 0.3f, 1), "(%s)", f.lastError.c_str());
+        ImGui::TextColored(ImVec4(1, 0.4f, 0.3f, 1), "(%s)", i18n::Tr(f.lastError.c_str()));
     }
     ImGui::TableSetColumnIndex(1);
     KeyButton("hk", f.hotkey, true, &f, "", 115);
@@ -307,30 +321,39 @@ void DrawMenu() {
 
         // Categories hosted by a panel (the inventory options in the inventory editor) get no tab of their own; an
         // "in place" panel (Combat, user 2026-10-28: its knife sub-tab) takes the place of its first category's tab.
-        std::vector<std::string> categories;
-        for (const features::Panel& panel : features::Panels())
-            for (const std::string& hosted : panel.categories) categories.push_back(hosted);
-        const size_t hosted = categories.size();
-        std::vector<const features::Panel*> inPlace(hosted, nullptr);  // by index in `categories`
-        for (const features::Panel& panel : features::Panels())
-            if (panel.inPlace)
-                for (const std::string& name : panel.categories)
-                    inPlace[std::find(categories.begin(), categories.end(), name) - categories.begin()] = &panel;
-        std::vector<const features::Panel*> tabPanels;  // nullptr: the category tab of the same index in `categories`
-        for (features::Feature* f : features::List()) {
-            const auto it = std::find(categories.begin(), categories.end(), f->category);
-            if (it == categories.end()) {
-                categories.push_back(f->category);
-                tabPanels.push_back(nullptr);
-            } else if (const size_t index = static_cast<size_t>(it - categories.begin()); index < hosted && inPlace[index]) {
-                const features::Panel* panel = inPlace[index];
-                for (const std::string& name : panel->categories)
-                    inPlace[std::find(categories.begin(), categories.end(), name) - categories.begin()] = nullptr;
-                categories.push_back(panel->tab);
-                tabPanels.push_back(panel);
+        // Built again only when options or panels are added (2026-11-30: ~4000 options with the per-character copies, a few hundred
+        // categories: their search every frame cost time with the menu open).
+        static size_t builtFor[2] = { SIZE_MAX, SIZE_MAX };
+        static std::vector<std::string> categories;
+        static std::vector<const features::Panel*> tabPanels;  // nullptr: the category tab of the same index in `categories`
+        if (builtFor[0] != features::List().size() || builtFor[1] != features::Panels().size()) {
+            builtFor[0] = features::List().size();
+            builtFor[1] = features::Panels().size();
+            categories.clear();
+            tabPanels.clear();
+            for (const features::Panel& panel : features::Panels())
+                for (const std::string& hosted : panel.categories) categories.push_back(hosted);
+            const size_t hosted = categories.size();
+            std::vector<const features::Panel*> inPlace(hosted, nullptr);  // by index in `categories`
+            for (const features::Panel& panel : features::Panels())
+                if (panel.inPlace)
+                    for (const std::string& name : panel.categories)
+                        inPlace[std::find(categories.begin(), categories.end(), name) - categories.begin()] = &panel;
+            for (features::Feature* f : features::List()) {
+                const auto it = std::find(categories.begin(), categories.end(), f->category);
+                if (it == categories.end()) {
+                    categories.push_back(f->category);
+                    tabPanels.push_back(nullptr);
+                } else if (const size_t index = static_cast<size_t>(it - categories.begin()); index < hosted && inPlace[index]) {
+                    const features::Panel* panel = inPlace[index];
+                    for (const std::string& name : panel->categories)
+                        inPlace[std::find(categories.begin(), categories.end(), name) - categories.begin()] = nullptr;
+                    categories.push_back(panel->tab);
+                    tabPanels.push_back(panel);
+                }
             }
+            categories.erase(categories.begin(), categories.begin() + static_cast<std::ptrdiff_t>(hosted));
         }
-        categories.erase(categories.begin(), categories.begin() + static_cast<std::ptrdiff_t>(hosted));
 
         // The tabs stay in view (user, 2026-10-23): each tab's content scrolls in its own region below them; a panel
         // with sub-tabs keeps them in view the same way (Panel::ownScroll).
@@ -479,9 +502,48 @@ void RequestShutdown() { g_shutdownRequested = true; }
 bool ShutdownDone() { return g_shutdownDone; }
 
 namespace {
+void ReleaseScene() {
+    if (g_scene) g_scene->Release();
+    g_scene = nullptr;
+    g_sceneReady = false;
+}
+
+// The back buffer as the game drew it into g_scene (X8R8G8B8: its alpha read as 1 whatever the back buffer's), when asked.
+void CopyScene(IDirect3DDevice9* device) {
+    g_sceneReady = false;
+    if (!g_sceneWanted) return;
+    g_sceneWanted = false;
+    IDirect3DSurface9* back = nullptr;
+    if (FAILED(device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &back)) || !back) return;
+    D3DSURFACE_DESC desc{};
+    back->GetDesc(&desc);
+    if (g_scene && (g_sceneW != desc.Width || g_sceneH != desc.Height)) ReleaseScene();
+    if (!g_scene && FAILED(device->CreateTexture(desc.Width, desc.Height, 1, D3DUSAGE_RENDERTARGET, D3DFMT_X8R8G8B8, D3DPOOL_DEFAULT,
+                                                 &g_scene, nullptr))) {
+        g_scene = nullptr;
+        if (!g_sceneLogged) LOG("overlay: no texture for the scene copy (%ux%u)", desc.Width, desc.Height);
+        g_sceneLogged = true;
+        back->Release();
+        return;
+    }
+    g_sceneW = desc.Width;
+    g_sceneH = desc.Height;
+    IDirect3DSurface9* target = nullptr;
+    if (SUCCEEDED(g_scene->GetSurfaceLevel(0, &target)) && target) {
+        g_sceneReady = SUCCEEDED(device->StretchRect(back, nullptr, target, nullptr, D3DTEXF_NONE));
+        if (!g_sceneReady && !g_sceneLogged) {
+            LOG("overlay: the scene copy failed (back buffer format %d)", static_cast<int>(desc.Format));
+            g_sceneLogged = true;
+        }
+        target->Release();
+    }
+    back->Release();
+}
+
 // Runs on the render thread: undo every game change and release ImGui so the DLL can be unloaded.
 void Shutdown() {
     features::RestoreAll();  // `wanted` / chosen values stay saved: the next instance re-applies them
+    ReleaseScene();
     if (g_device) {
         if (g_originalWndProc) SetWindowLongPtrW(g_window, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(g_originalWndProc));
         ImGui_ImplDX9_Shutdown();
@@ -520,9 +582,13 @@ void OnPresent(IDirect3DDevice9* device) {
     const bool focused = GetForegroundWindow() == g_window;
     hotkeys::BeginFrame(focused);
     PollCapture();
-    if (!hotkeys::Capturing() && hotkeys::Pressed(settings::UiSettings().menuKey)) g_open = !g_open;
+    if (!hotkeys::Capturing()) {
+        const hotkeys::AllDevices every;  // the menu key from any device (local co-op)
+        if (hotkeys::Pressed(settings::UiSettings().menuKey)) g_open = !g_open;
+    }
     hotkeys::SetMenuOpen(g_open);
     features::Frame();
+    CopyScene(device);  // after the features' frame (an effect starting now asks for it), before the HUD draws
 
     ImGui_ImplDX9_NewFrame();
     ImGui_ImplWin32_NewFrame();
@@ -532,7 +598,8 @@ void OnPresent(IDirect3DDevice9* device) {
     ImGui::GetStyle().FontScaleMain = ui.scale;
     ImGui::NewFrame();
     if (g_open) DrawMenu();
-    features::DrawHud();
+    // Not under the menu (user, 2026-11-12: "hide the trainer's texts while the overlay is open: in Mercenaries the kill count hides options").
+    if (!g_open) features::DrawHud();
     DrawToasts();
     ImGui::EndFrame();
 
@@ -545,7 +612,23 @@ void OnPresent(IDirect3DDevice9* device) {
 
 void OnReset(IDirect3DDevice9* device, bool before) {
     if (!g_device || device != g_device) return;
-    if (before) ImGui_ImplDX9_InvalidateDeviceObjects();
-    else ImGui_ImplDX9_CreateDeviceObjects();
+    if (before) {
+        ReleaseScene();
+        ImGui_ImplDX9_InvalidateDeviceObjects();
+    } else {
+        ImGui_ImplDX9_CreateDeviceObjects();
+    }
+}
+
+void WantSceneCopy() { g_sceneWanted = true; }
+
+unsigned long long SceneCopy() {
+    return g_sceneReady && g_scene ? static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(g_scene)) : 0;
+}
+
+void AdditiveBlend(const ImDrawList*, const ImDrawCmd*) {
+    if (!g_device) return;
+    g_device->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
+    g_device->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_ONE);
 }
 }

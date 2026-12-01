@@ -4,6 +4,10 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include <algorithm>
+#include <string>
+#include <vector>
+
 namespace widgets {
 namespace detail {
 inline ImGuiID g_pressed = 0;  // slider pressed with the mouse, not released yet
@@ -48,5 +52,43 @@ inline bool SliderInt(const char* label, int* v, int min, int max) {
         changed = true;
     }
     return changed;
+}
+
+// The per-character sub-tab bars (user, 2026-12-01: "lower the font of the character sub-tabs so that every character fits the page; now I
+// must move with the arrows"): their labels' font shrunk to fit the bar's width (down to 60 %), the tabs shrunk further if still too wide
+// (ImGuiTabBarFlags_FittingPolicyShrink). CharacterTabScale gives the font's share for these labels; BeginCharacterTabBar opens the bar with
+// it, TabItem then draws each tab's label with it (its content at the normal size), EndCharacterTabBar closes it.
+namespace detail {
+inline float g_tabFont = 0.0f;  // the labels' font size (unscaled), 0: the normal one
+}
+inline float CharacterTabScale(const std::vector<std::string>& labels) {
+    const ImGuiStyle& style = ImGui::GetStyle();
+    float need = 0.0f;
+    for (const std::string& label : labels) {
+        const size_t cut = label.find("##");
+        const std::string shown = cut == std::string::npos ? label : label.substr(0, cut);
+        need += ImGui::CalcTextSize(shown.c_str()).x + style.FramePadding.x * 2.0f + style.ItemInnerSpacing.x;
+    }
+    const float avail = ImGui::GetContentRegionAvail().x;
+    return need > 0.0f ? std::clamp(avail / need, 0.6f, 1.0f) : 1.0f;
+}
+inline bool BeginCharacterTabBar(const char* id, float scale) {
+    const float size = ImGui::GetStyle().FontSizeBase * scale;
+    ImGui::PushFont(nullptr, size);
+    const bool open = ImGui::BeginTabBar(id, ImGuiTabBarFlags_FittingPolicyShrink);
+    ImGui::PopFont();
+    detail::g_tabFont = open ? size : 0.0f;
+    return open;
+}
+inline bool TabItem(const char* label) {
+    const float size = detail::g_tabFont;
+    if (size > 0.0f) ImGui::PushFont(nullptr, size);
+    const bool open = ImGui::BeginTabItem(label);
+    if (size > 0.0f) ImGui::PopFont();
+    return open;
+}
+inline void EndCharacterTabBar() {
+    detail::g_tabFont = 0.0f;
+    ImGui::EndTabBar();
 }
 }
