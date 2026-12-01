@@ -260,9 +260,79 @@ static VOID ProcessThreadIPs(HANDLE hThread, UINT pos, UINT action)
 }
 
 //-------------------------------------------------------------------------
+// RE5 Trainer+ (2026-11-29): the threads of this process only, through ntdll's NtGetNextThread - the system-wide thread snapshot below took
+// ~190 ms on the user's PC at every hook enabled (a freeze at the first parry / sharpening after a reload, whose hooks are installed then).
+// The snapshot stays the fallback.
+typedef LONG (NTAPI *NT_GET_NEXT_THREAD)(HANDLE, HANDLE, ACCESS_MASK, ULONG, ULONG, PHANDLE);
+
+static BOOL AddThreadId(PFROZEN_THREADS pThreads, DWORD id)
+{
+    if (pThreads->pItems == NULL)
+    {
+        pThreads->capacity = INITIAL_THREAD_CAPACITY;
+        pThreads->pItems = (LPDWORD)HeapAlloc(g_hHeap, 0, pThreads->capacity * sizeof(DWORD));
+        if (pThreads->pItems == NULL)
+            return FALSE;
+    }
+    else if (pThreads->size >= pThreads->capacity)
+    {
+        LPDWORD p = (LPDWORD)HeapReAlloc(g_hHeap, 0, pThreads->pItems, pThreads->capacity * 2 * sizeof(DWORD));
+        if (p == NULL)
+            return FALSE;
+        pThreads->capacity *= 2;
+        pThreads->pItems = p;
+    }
+    pThreads->pItems[pThreads->size++] = id;
+    return TRUE;
+}
+
+static BOOL EnumerateOwnThreads(PFROZEN_THREADS pThreads)
+{
+    static NT_GET_NEXT_THREAD next = NULL;
+    static BOOL looked = FALSE;
+    HANDLE hThread = NULL, hNext = NULL;
+    BOOL succeeded = TRUE;
+    if (!looked)
+    {
+        HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+        next = ntdll ? (NT_GET_NEXT_THREAD)GetProcAddress(ntdll, "NtGetNextThread") : NULL;
+        looked = TRUE;
+    }
+    if (next == NULL)
+        return FALSE;
+    while (next(GetCurrentProcess(), hThread, 0x0800 /* THREAD_QUERY_LIMITED_INFORMATION */, 0, 0, &hNext) >= 0)
+    {
+        DWORD id;
+        if (hThread != NULL)
+            CloseHandle(hThread);
+        hThread = hNext;
+        id = GetThreadId(hThread);
+        if (id != 0 && id != GetCurrentThreadId() && !AddThreadId(pThreads, id))
+        {
+            succeeded = FALSE;
+            break;
+        }
+    }
+    if (hThread != NULL)
+        CloseHandle(hThread);
+    if (!succeeded || pThreads->pItems == NULL)
+    {
+        if (pThreads->pItems != NULL)
+            HeapFree(g_hHeap, 0, pThreads->pItems);
+        pThreads->pItems = NULL;
+        pThreads->capacity = 0;
+        pThreads->size = 0;
+        return FALSE;
+    }
+    return TRUE;
+}
+
 static BOOL EnumerateThreads(PFROZEN_THREADS pThreads)
 {
     BOOL succeeded = FALSE;
+
+    if (EnumerateOwnThreads(pThreads))
+        return TRUE;
 
     HANDLE hSnapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
     if (hSnapshot != INVALID_HANDLE_VALUE)
