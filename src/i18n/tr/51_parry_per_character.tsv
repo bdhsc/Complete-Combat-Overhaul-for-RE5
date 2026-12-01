@@ -1,0 +1,163 @@
+# 2026-12-01: the parry options per character (parry.cpp / rocket_catch.cpp / wesker_moves.cpp AddPerCharacterToggle): the table's columns, the options' names per row.
+k6be2712fb4	RE6 parry: sweep against grabs · Chris	Bloqueo RE6: barrido contra los agarres · Chris
+k89d9a3807b	RE6 parry: sweep against grabs · Sheva	Bloqueo RE6: barrido contra los agarres · Sheva
+kcd50d5b9d8	RE6 parry: sweep against grabs · Jill	Bloqueo RE6: barrido contra los agarres · Jill
+k81bfb46763	RE6 parry: sweep against grabs · Wesker	Bloqueo RE6: barrido contra los agarres · Wesker
+ka9f5cb0522	RE6 parry: sweep against grabs · Josh	Bloqueo RE6: barrido contra los agarres · Josh
+k7237b31d15	RE6 parry: sweep against grabs · Excella	Bloqueo RE6: barrido contra los agarres · Excella
+k6089ff3498	RE6 parry: sweep against grabs · Barry	Bloqueo RE6: barrido contra los agarres · Barry
+k81da33f1f5	RE6 parry: sweep against grabs · Rebecca	Bloqueo RE6: barrido contra los agarres · Rebecca
+k1e2701d23d	RE6 parry: sweep against grabs · Leon (RE6)	Bloqueo RE6: barrido contra los agarres · Leon (RE6)
+k41e4c38ba0	RE6 parry: sweep against grabs · Helena (RE6)	Bloqueo RE6: barrido contra los agarres · Helena (RE6)
+kf49da2984c	RE6 parry: sweep against grabs · Chris (RE6)	Bloqueo RE6: barrido contra los agarres · Chris (RE6)
+k48918027be	RE6 parry: sweep against grabs · Piers (RE6)	Bloqueo RE6: barrido contra los agarres · Piers (RE6)
+k6e7909a23d	RE6 parry: sweep against grabs · Jake (RE6)	Bloqueo RE6: barrido contra los agarres · Jake (RE6)
+k2042d53e70	RE6 parry: sweep against grabs · Sherry (RE6)	Bloqueo RE6: barrido contra los agarres · Sherry (RE6)
+k9b5aec098d	RE6 parry: sweep against grabs · Ada (RE6)	Bloqueo RE6: barrido contra los agarres · Ada (RE6)
+ke349ad1a5b	RE6 parry: sweep against grabs · Agent (RE6)	Bloqueo RE6: barrido contra los agarres · Agent (RE6)
+k84e985fdc5	RE6 parry: sweep against grabs · Leon (RE4)	Bloqueo RE6: barrido contra los agarres · Leon (RE4)
+k9ac1d4ca4e	RE6 parry: sweep against grabs · Ada (RE4)	Bloqueo RE6: barrido contra los agarres · Ada (RE4)
+ke836c25cca	RE6 parry: sweep against grabs · HUNK (RE4)	Bloqueo RE6: barrido contra los agarres · HUNK (RE4)
+k1de95ed05a	RE6 parry: sweep against grabs · Leon (RE9)	Bloqueo RE6: barrido contra los agarres · Leon (RE9)
+ka11f527302	RE6 parry: sweep against grabs · Leon (RE4 Remake)	Bloqueo RE6: barrido contra los agarres · Leon (RE4 Remake)
+kc10a8cd43f	RE6 parry: sweep against grabs · Luis (RE4 Remake)	Bloqueo RE6: barrido contra los agarres · Luis (RE4 Remake)
+kdd292612c5	RE6 parry: sweep against grabs · Ada (RE4 Remake)	Bloqueo RE6: barrido contra los agarres · Ada (RE4 Remake)
+k2373c23b99	RE6 parry: sweep against grabs · Wesker (RE4 Remake)	Bloqueo RE6: barrido contra los agarres · Wesker (RE4 Remake)
+k54b48bda58	RE6 parry: sweep against grabs · Krauser (RE4 Remake)	Bloqueo RE6: barrido contra los agarres · Krauser (RE4 Remake)
+k461ba91d58	RE6 parry: sweep against grabs · Chris (RE Engine)	Bloqueo RE6: barrido contra los agarres · Chris (RE Engine)
+k81b90c137d	RE6 parry: sweep against rushes · Chris	Bloqueo RE6: barrido contra las embestidas · Chris
+kcc59c375ad	RE6 parry: sweep against rushes · Sheva	Bloqueo RE6: barrido contra las embestidas · Sheva
+kfca5e1f756	RE6 parry: sweep against rushes · Jill	Bloqueo RE6: barrido contra las embestidas · Jill
+kd6fdf91151	RE6 parry: sweep against rushes · Wesker	Bloqueo RE6: barrido contra las embestidas · Wesker
+kb23554cb16	RE6 parry: sweep against rushes · Josh	Bloqueo RE6: barrido contra las embestidas · Josh
+k8625cbd236	RE6 parry: sweep against rushes · Excella	Bloqueo RE6: barrido contra las embestidas · Excella
+kd38f1e1c04	RE6 parry: sweep against rushes · Barry	Bloqueo RE6: barrido contra las embestidas · Barry
+k269b477226	RE6 parry: sweep against rushes · Rebecca	Bloqueo RE6: barrido contra las embestidas · Rebecca
+k5a4bac4ab2	RE6 parry: sweep against rushes · Leon (RE6)	Bloqueo RE6: barrido contra las embestidas · Leon (RE6)
+k91a1dcac33	RE6 parry: sweep against rushes · Helena (RE6)	Bloqueo RE6: barrido contra las embestidas · Helena (RE6)
+kacb17d3603	RE6 parry: sweep against rushes · Chris (RE6)	Bloqueo RE6: barrido contra las embestidas · Chris (RE6)
+kec6928e9e2	RE6 parry: sweep against rushes · Piers (RE6)	Bloqueo RE6: barrido contra las embestidas · Piers (RE6)
+k11e386b2ac	RE6 parry: sweep against rushes · Jake (RE6)	Bloqueo RE6: barrido contra las embestidas · Jake (RE6)
+k73930cc6e2	RE6 parry: sweep against rushes · Sherry (RE6)	Bloqueo RE6: barrido contra las embestidas · Sherry (RE6)
+k32d604b71a	RE6 parry: sweep against rushes · Ada (RE6)	Bloqueo RE6: barrido contra las embestidas · Ada (RE6)
+k6bd811f889	RE6 parry: sweep against rushes · Agent (RE6)	Bloqueo RE6: barrido contra las embestidas · Agent (RE6)
+k2b5d742338	RE6 parry: sweep against rushes · Leon (RE4)	Bloqueo RE6: barrido contra las embestidas · Leon (RE4)
+k272356dec4	RE6 parry: sweep against rushes · Ada (RE4)	Bloqueo RE6: barrido contra las embestidas · Ada (RE4)
+k270d29a368	RE6 parry: sweep against rushes · HUNK (RE4)	Bloqueo RE6: barrido contra las embestidas · HUNK (RE4)
+k36cc3ea53b	RE6 parry: sweep against rushes · Leon (RE9)	Bloqueo RE6: barrido contra las embestidas · Leon (RE9)
+kc195bf6c0c	RE6 parry: sweep against rushes · Leon (RE4 Remake)	Bloqueo RE6: barrido contra las embestidas · Leon (RE4 Remake)
+k08a289a617	RE6 parry: sweep against rushes · Luis (RE4 Remake)	Bloqueo RE6: barrido contra las embestidas · Luis (RE4 Remake)
+k25a5980d5c	RE6 parry: sweep against rushes · Ada (RE4 Remake)	Bloqueo RE6: barrido contra las embestidas · Ada (RE4 Remake)
+k6628ee3837	RE6 parry: sweep against rushes · Wesker (RE4 Remake)	Bloqueo RE6: barrido contra las embestidas · Wesker (RE4 Remake)
+k9f0da214d4	RE6 parry: sweep against rushes · Krauser (RE4 Remake)	Bloqueo RE6: barrido contra las embestidas · Krauser (RE4 Remake)
+kb44aeb2941	RE6 parry: sweep against rushes · Chris (RE Engine)	Bloqueo RE6: barrido contra las embestidas · Chris (RE Engine)
+kc9f6842d69	Parry fire, explosions and electricity · Chris	Bloquear el fuego, las explosiones y la electricidad · Chris
+kece15720f0	Parry fire, explosions and electricity · Sheva	Bloquear el fuego, las explosiones y la electricidad · Sheva
+kc3aa430582	Parry fire, explosions and electricity · Jill	Bloquear el fuego, las explosiones y la electricidad · Jill
+k4db44777cb	Parry fire, explosions and electricity · Wesker	Bloquear el fuego, las explosiones y la electricidad · Wesker
+kfd38c9282f	Parry fire, explosions and electricity · Josh	Bloquear el fuego, las explosiones y la electricidad · Josh
+k8c8bce843d	Parry fire, explosions and electricity · Excella	Bloquear el fuego, las explosiones y la electricidad · Excella
+k4591c15238	Parry fire, explosions and electricity · Barry	Bloquear el fuego, las explosiones y la electricidad · Barry
+kf7890bfffa	Parry fire, explosions and electricity · Rebecca	Bloquear el fuego, las explosiones y la electricidad · Rebecca
+k1f3c530081	Parry fire, explosions and electricity · Leon (RE6)	Bloquear el fuego, las explosiones y la electricidad · Leon (RE6)
+k031e5e0bac	Parry fire, explosions and electricity · Helena (RE6)	Bloquear el fuego, las explosiones y la electricidad · Helena (RE6)
+kaf296f9274	Parry fire, explosions and electricity · Chris (RE6)	Bloquear el fuego, las explosiones y la electricidad · Chris (RE6)
+k8121f2d542	Parry fire, explosions and electricity · Piers (RE6)	Bloquear el fuego, las explosiones y la electricidad · Piers (RE6)
+k720440cdbb	Parry fire, explosions and electricity · Jake (RE6)	Bloquear el fuego, las explosiones y la electricidad · Jake (RE6)
+kd72247de2a	Parry fire, explosions and electricity · Sherry (RE6)	Bloquear el fuego, las explosiones y la electricidad · Sherry (RE6)
+k90e7850d02	Parry fire, explosions and electricity · Ada (RE6)	Bloquear el fuego, las explosiones y la electricidad · Ada (RE6)
+kcb6aab8ff3	Parry fire, explosions and electricity · Agent (RE6)	Bloquear el fuego, las explosiones y la electricidad · Agent (RE6)
+k338f2d6343	Parry fire, explosions and electricity · Leon (RE4)	Bloquear el fuego, las explosiones y la electricidad · Leon (RE4)
+kb9887ad3b8	Parry fire, explosions and electricity · Ada (RE4)	Bloquear el fuego, las explosiones y la electricidad · Ada (RE4)
+k0e412be2e3	Parry fire, explosions and electricity · HUNK (RE4)	Bloquear el fuego, las explosiones y la electricidad · HUNK (RE4)
+k32ba4c6cea	Parry fire, explosions and electricity · Leon (RE9)	Bloquear el fuego, las explosiones y la electricidad · Leon (RE9)
+k6f2c727469	Parry fire, explosions and electricity · Leon (RE4 Remake)	Bloquear el fuego, las explosiones y la electricidad · Leon (RE4 Remake)
+kb71823e111	Parry fire, explosions and electricity · Luis (RE4 Remake)	Bloquear el fuego, las explosiones y la electricidad · Luis (RE4 Remake)
+k8dca36ee99	Parry fire, explosions and electricity · Ada (RE4 Remake)	Bloquear el fuego, las explosiones y la electricidad · Ada (RE4 Remake)
+kad938c320d	Parry fire, explosions and electricity · Wesker (RE4 Remake)	Bloquear el fuego, las explosiones y la electricidad · Wesker (RE4 Remake)
+k84c3dc40f5	Parry fire, explosions and electricity · Krauser (RE4 Remake)	Bloquear el fuego, las explosiones y la electricidad · Krauser (RE4 Remake)
+kb91fb3ff0a	Parry fire, explosions and electricity · Chris (RE Engine)	Bloquear el fuego, las explosiones y la electricidad · Chris (RE Engine)
+k4681c8d81b	Catch rockets (parry) · Chris	Atrapar los cohetes (bloqueo) · Chris
+kdb0be023fb	Catch rockets (parry) · Sheva	Atrapar los cohetes (bloqueo) · Sheva
+k61108aa5fb	Catch rockets (parry) · Jill	Atrapar los cohetes (bloqueo) · Jill
+k64a5b9eff8	Catch rockets (parry) · Wesker	Atrapar los cohetes (bloqueo) · Wesker
+k248b70429c	Catch rockets (parry) · Josh	Atrapar los cohetes (bloqueo) · Josh
+kb878601a36	Catch rockets (parry) · Excella	Atrapar los cohetes (bloqueo) · Excella
+kfb36c863b1	Catch rockets (parry) · Barry	Atrapar los cohetes (bloqueo) · Barry
+ka9b82e324b	Catch rockets (parry) · Rebecca	Atrapar los cohetes (bloqueo) · Rebecca
+k4a287d2348	Catch rockets (parry) · Leon (RE6)	Atrapar los cohetes (bloqueo) · Leon (RE6)
+kcd2d4a0d47	Catch rockets (parry) · Helena (RE6)	Atrapar los cohetes (bloqueo) · Helena (RE6)
+k69add2503e	Catch rockets (parry) · Chris (RE6)	Atrapar los cohetes (bloqueo) · Chris (RE6)
+k4fcd6fced8	Catch rockets (parry) · Piers (RE6)	Atrapar los cohetes (bloqueo) · Piers (RE6)
+kce1f4406ee	Catch rockets (parry) · Jake (RE6)	Atrapar los cohetes (bloqueo) · Jake (RE6)
+kdd08096170	Catch rockets (parry) · Sherry (RE6)	Atrapar los cohetes (bloqueo) · Sherry (RE6)
+k4385ac311c	Catch rockets (parry) · Ada (RE6)	Atrapar los cohetes (bloqueo) · Ada (RE6)
+k8125d4a6c0	Catch rockets (parry) · Agent (RE6)	Atrapar los cohetes (bloqueo) · Agent (RE6)
+kdb3677316e	Catch rockets (parry) · Leon (RE4)	Atrapar los cohetes (bloqueo) · Leon (RE4)
+k1089c667a0	Catch rockets (parry) · Ada (RE4)	Atrapar los cohetes (bloqueo) · Ada (RE4)
+k3216fb1281	Catch rockets (parry) · HUNK (RE4)	Atrapar los cohetes (bloqueo) · HUNK (RE4)
+k22d7d605a6	Catch rockets (parry) · Leon (RE9)	Atrapar los cohetes (bloqueo) · Leon (RE9)
+k052c1a5edd	Catch rockets (parry) · Leon (RE4 Remake)	Atrapar los cohetes (bloqueo) · Leon (RE4 Remake)
+k5d28be1980	Catch rockets (parry) · Luis (RE4 Remake)	Atrapar los cohetes (bloqueo) · Luis (RE4 Remake)
+k83b0b720b6	Catch rockets (parry) · Ada (RE4 Remake)	Atrapar los cohetes (bloqueo) · Ada (RE4 Remake)
+kf4173f2cad	Catch rockets (parry) · Wesker (RE4 Remake)	Atrapar los cohetes (bloqueo) · Wesker (RE4 Remake)
+k9e2eae9eb7	Catch rockets (parry) · Krauser (RE4 Remake)	Atrapar los cohetes (bloqueo) · Krauser (RE4 Remake)
+kf667e6fa18	Catch rockets (parry) · Chris (RE Engine)	Atrapar los cohetes (bloqueo) · Chris (RE Engine)
+k7b438e4ec8	RE6 special counters (armed Majini) · Chris	Contraataques especiales de RE6 (Majini armados) · Chris
+kb45fb02cf3	RE6 special counters (armed Majini) · Sheva	Contraataques especiales de RE6 (Majini armados) · Sheva
+k1935ae8ddd	RE6 special counters (armed Majini) · Jill	Contraataques especiales de RE6 (Majini armados) · Jill
+kff32a0834a	RE6 special counters (armed Majini) · Wesker	Contraataques especiales de RE6 (Majini armados) · Wesker
+k859bc37a44	RE6 special counters (armed Majini) · Josh	Contraataques especiales de RE6 (Majini armados) · Josh
+k92d4f89b5e	RE6 special counters (armed Majini) · Excella	Contraataques especiales de RE6 (Majini armados) · Excella
+k5f231ff95d	RE6 special counters (armed Majini) · Barry	Contraataques especiales de RE6 (Majini armados) · Barry
+ke4e3c479ee	RE6 special counters (armed Majini) · Rebecca	Contraataques especiales de RE6 (Majini armados) · Rebecca
+kdc651d1f8f	RE6 special counters (armed Majini) · Leon (RE6)	Contraataques especiales de RE6 (Majini armados) · Leon (RE6)
+kdcd3216d3e	RE6 special counters (armed Majini) · Helena (RE6)	Contraataques especiales de RE6 (Majini armados) · Helena (RE6)
+k1f1b2828a8	RE6 special counters (armed Majini) · Chris (RE6)	Contraataques especiales de RE6 (Majini armados) · Chris (RE6)
+k0c6599c92e	RE6 special counters (armed Majini) · Piers (RE6)	Contraataques especiales de RE6 (Majini armados) · Piers (RE6)
+k819ed1f953	RE6 special counters (armed Majini) · Jake (RE6)	Contraataques especiales de RE6 (Majini armados) · Jake (RE6)
+kafd03e580e	RE6 special counters (armed Majini) · Sherry (RE6)	Contraataques especiales de RE6 (Majini armados) · Sherry (RE6)
+kd1df8c4418	RE6 special counters (armed Majini) · Ada (RE6)	Contraataques especiales de RE6 (Majini armados) · Ada (RE6)
+kfb799f7a61	RE6 special counters (armed Majini) · Agent (RE6)	Contraataques especiales de RE6 (Majini armados) · Agent (RE6)
+kcc0f10cd92	RE6 special counters (armed Majini) · Leon (RE4)	Contraataques especiales de RE6 (Majini armados) · Leon (RE4)
+k0f7e22f47b	RE6 special counters (armed Majini) · Ada (RE4)	Contraataques especiales de RE6 (Majini armados) · Ada (RE4)
+k8c3497f13c	RE6 special counters (armed Majini) · HUNK (RE4)	Contraataques especiales de RE6 (Majini armados) · HUNK (RE4)
+k7c94ecb97b	RE6 special counters (armed Majini) · Leon (RE9)	Contraataques especiales de RE6 (Majini armados) · Leon (RE9)
+kdab1c2b6b8	RE6 special counters (armed Majini) · Leon (RE4 Remake)	Contraataques especiales de RE6 (Majini armados) · Leon (RE4 Remake)
+k8a1240108a	RE6 special counters (armed Majini) · Luis (RE4 Remake)	Contraataques especiales de RE6 (Majini armados) · Luis (RE4 Remake)
+k302179f656	RE6 special counters (armed Majini) · Ada (RE4 Remake)	Contraataques especiales de RE6 (Majini armados) · Ada (RE4 Remake)
+kd9b66a5222	RE6 special counters (armed Majini) · Wesker (RE4 Remake)	Contraataques especiales de RE6 (Majini armados) · Wesker (RE4 Remake)
+kab7eed445c	RE6 special counters (armed Majini) · Krauser (RE4 Remake)	Contraataques especiales de RE6 (Majini armados) · Krauser (RE4 Remake)
+k9c6469e30e	RE6 special counters (armed Majini) · Chris (RE Engine)	Contraataques especiales de RE6 (Majini armados) · Chris (RE Engine)
+ke69c5a1334	Knife disarm: on rushes only · Chris	Desarme con cuchillo: solo en las embestidas · Chris
+k57890b872f	Knife disarm: on rushes only · Sheva	Desarme con cuchillo: solo en las embestidas · Sheva
+kcafbc43f4a	Knife disarm: on rushes only · Jill	Desarme con cuchillo: solo en las embestidas · Jill
+kd94f28584a	Knife disarm: on rushes only · Wesker	Desarme con cuchillo: solo en las embestidas · Wesker
+kc2afc4c84f	Knife disarm: on rushes only · Josh	Desarme con cuchillo: solo en las embestidas · Josh
+k4ee4a4ab93	Knife disarm: on rushes only · Excella	Desarme con cuchillo: solo en las embestidas · Excella
+k39c7426af9	Knife disarm: on rushes only · Barry	Desarme con cuchillo: solo en las embestidas · Barry
+k2c2176c172	Knife disarm: on rushes only · Rebecca	Desarme con cuchillo: solo en las embestidas · Rebecca
+k66b46c6081	Knife disarm: on rushes only · Leon (RE6)	Desarme con cuchillo: solo en las embestidas · Leon (RE6)
+k12f42c90f1	Knife disarm: on rushes only · Helena (RE6)	Desarme con cuchillo: solo en las embestidas · Helena (RE6)
+kb28dc3f83e	Knife disarm: on rushes only · Chris (RE6)	Desarme con cuchillo: solo en las embestidas · Chris (RE6)
+k9cee336b7c	Knife disarm: on rushes only · Piers (RE6)	Desarme con cuchillo: solo en las embestidas · Piers (RE6)
+kad1276129f	Knife disarm: on rushes only · Jake (RE6)	Desarme con cuchillo: solo en las embestidas · Jake (RE6)
+k5baacd83c1	Knife disarm: on rushes only · Sherry (RE6)	Desarme con cuchillo: solo en las embestidas · Sherry (RE6)
+k57c5ccd345	Knife disarm: on rushes only · Ada (RE6)	Desarme con cuchillo: solo en las embestidas · Ada (RE6)
+k937c73d6c4	Knife disarm: on rushes only · Agent (RE6)	Desarme con cuchillo: solo en las embestidas · Agent (RE6)
+kf057267b9f	Knife disarm: on rushes only · Leon (RE4)	Desarme con cuchillo: solo en las embestidas · Leon (RE4)
+k4b34ebdc69	Knife disarm: on rushes only · Ada (RE4)	Desarme con cuchillo: solo en las embestidas · Ada (RE4)
+kc965cf3ddb	Knife disarm: on rushes only · HUNK (RE4)	Desarme con cuchillo: solo en las embestidas · HUNK (RE4)
+k2dc1960334	Knife disarm: on rushes only · Leon (RE9)	Desarme con cuchillo: solo en las embestidas · Leon (RE9)
+ke12a0d4eb5	Knife disarm: on rushes only · Leon (RE4 Remake)	Desarme con cuchillo: solo en las embestidas · Leon (RE4 Remake)
+kfcac7c3570	Knife disarm: on rushes only · Luis (RE4 Remake)	Desarme con cuchillo: solo en las embestidas · Luis (RE4 Remake)
+k0ddfb81599	Knife disarm: on rushes only · Ada (RE4 Remake)	Desarme con cuchillo: solo en las embestidas · Ada (RE4 Remake)
+kd5e16d79bb	Knife disarm: on rushes only · Wesker (RE4 Remake)	Desarme con cuchillo: solo en las embestidas · Wesker (RE4 Remake)
+k4c25aa7e62	Knife disarm: on rushes only · Krauser (RE4 Remake)	Desarme con cuchillo: solo en las embestidas · Krauser (RE4 Remake)
+k54ba8ab17a	Knife disarm: on rushes only · Chris (RE Engine)	Desarme con cuchillo: solo en las embestidas · Chris (RE Engine)
+k16a9b4764f	Sweep: grabs	Barrido: agarres
+kdff0f4a903	Sweep: rushes	Barrido: embestidas
+kd057e1107c	Special counters	Contras especiales
+k9f2c709f83	Disarm: rushes only	Desarme: solo embestidas
+k6c5810161e	Rockets	Cohetes
+kb19595830a	Fire, explosions, electricity	Fuego, explosiones, electricidad

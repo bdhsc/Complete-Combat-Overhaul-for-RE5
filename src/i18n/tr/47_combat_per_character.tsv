@@ -1,0 +1,7 @@
+# 2026-11-30: the Combat page per character.
+k8db5490c70	Each character has its own combat settings: only those of the character player 1 plays apply.	Cada personaje tiene sus propios ajustes de combate: solo se aplican los del personaje que juega el jugador 1.\n
+k43dc056b35	Dying and grabs	Moribundo y agarres\n
+k5b96dc7d8a	Shooting	Disparo\n
+k59019c700f	Movement	Desplazamiento\n
+k0782609ff6	Aim postures	Posturas de apuntado\n
+k52973449ca	For every character.	Para todos los personajes.\n

@@ -1,0 +1,141 @@
+# 2026-11-12: the options added since the v1.0 export (user: "the new options are not translated").
+k4187174ffa	  (active)	  (activo)
+k12ad158dda	%.0f pts (strict)	%.0f pts (estricta)
+k9d9ea88ba3	1st blow with a two-handed weapon (RE6)	1.er golpe con un arma a dos manos (RE6)
+k13299de277	2nd blow with a two-handed weapon (RE6)	2.º golpe con un arma a dos manos (RE6)
+k5db998adc0	Ada RE6 Arm Front	Ada RE6 Arm Front
+k191a5b427b	Ada RE6 Finisher	Ada RE6 Finisher
+k0e2f4351b8	Ada RE6 Head Flash	Ada RE6 Head Flash
+k6a027b8530	Ada RE6 Leg Back	Ada RE6 Leg Back
+k0b2679d511	Agent RE6 Finisher	Agente RE6 Finisher
+k34ba38d0bb	Ada's Arm Front (RE6)	Arm Front de Ada (RE6)
+k413273568e	Helena's Arm Front (RE6)	Arm Front de Helena (RE6)
+kf64d3442cd	Chris's Arm Front (RE6)	Arm Front de Chris (RE6)
+k9d3ab86129	Jake's Arm Front (RE6)	Arm Front de Jake (RE6)
+k8373a00637	Leon's Arm Front (RE6)	Arm Front de Leon (RE6)
+k356f3ea01a	Barry's RE6 sprint attack	Ataque en sprint RE6 de Barry
+k3915c0fcf7	Barry's RE6 sprint attack: random	Ataque en sprint RE6 de Barry: aleatorio
+k708d9ddbbc	Chris's RE6 sprint attack	Ataque en sprint RE6 de Chris
+kd745fee784	Chris's RE6 sprint attack: random	Ataque en sprint RE6 de Chris: aleatorio
+k152b29b23a	Excella's RE6 sprint attack	Ataque en sprint RE6 de Excella
+kfc6ae3a43c	Excella's RE6 sprint attack: random	Ataque en sprint RE6 de Excella: aleatorio
+ke88161a907	Jill's RE6 sprint attack	Ataque en sprint RE6 de Jill
+k48a4c8ce1b	Jill's RE6 sprint attack: random	Ataque en sprint RE6 de Jill: aleatorio
+kd33d93570b	Josh's RE6 sprint attack	Ataque en sprint RE6 de Josh
+k19f04692dd	Josh's RE6 sprint attack: random	Ataque en sprint RE6 de Josh: aleatorio
+kfcb20b5cfa	Rebecca's RE6 sprint attack	Ataque en sprint RE6 de Rebecca
+kbc02448931	Rebecca's RE6 sprint attack: random	Ataque en sprint RE6 de Rebecca: aleatorio
+kd161c3f9c4	Sheva's RE6 sprint attack	Ataque en sprint RE6 de Sheva
+k23492c5bc5	Sheva's RE6 sprint attack: random	Ataque en sprint RE6 de Sheva: aleatorio
+k33b43bed4c	Wesker's RE6 sprint attack	Ataque en sprint RE6 de Wesker
+kdf5ca98078	Wesker's RE6 sprint attack: random	Ataque en sprint RE6 de Wesker: aleatorio
+k94621d5f8d	Sprint attack, variant (RE6)	Ataque en sprint, variante (RE6)
+k5f72fab09a	On the ground: roll or back dash (RE6)	En el suelo: voltereta o dash atrás (RE6)
+k89592f953e	None (the game's melee)	Ninguno (cuerpo a cuerpo del juego)
+k79f44d30dd	Sweep against grabs (RE6)	Barrido contra los agarres (RE6)
+kd3a94f67f2	Jake's sweep (RE6)	Barrido de Jake (RE6)
+kc488f7a5c0	Barry RE5 Arm Back	Barry RE5 Arm Back
+k109c0daba8	Barry RE5 Arm Front	Barry RE5 Arm Front
+k675095f3f4	Barry RE5 Duo move (TAG HOOK, Reunion)	Barry RE5 Golpe dúo (TAG HOOK, Reunion)
+k16ab7dd6fb	Barry RE5 Finisher Back	Barry RE5 Finisher Back
+k3d9f38f3b8	Barry RE5 Finisher Front	Barry RE5 Finisher Front
+kdee7e5ebf7	Barry RE5 Ground	Barry RE5 Ground
+k44f62b0a3d	Barry RE5 Head Flash	Barry RE5 Head Flash
+k855a7c3038	Barry RE5 Help	Barry RE5 Help
+ke895f0463a	Barry RE5 Leg Back	Barry RE5 Leg Back
+kc1d36fd9b9	Barry RE5 Leg Front	Barry RE5 Leg Front
+kc1af5e588f	What a Majini hit by the sprint attack does (shoulder charge, jump kick...).	Lo que hace un Majini golpeado por el ataque en sprint (embestida con el hombro, patada en salto...).
+k9e042f94f0	What a Majini hit by the 2nd blow of the RE6 melee combo does (the 1st only makes it flinch).	Lo que hace un Majini golpeado por el 2.º golpe del combo cuerpo a cuerpo de RE6 (el 1.º solo lo sobresalta).
+kec7a96d039	What a Majini hit by the back elbow (attack while moving back) does.	Lo que hace un Majini golpeado por el codazo hacia atrás (ataque retrocediendo).
+k0c603e34dc	The combo's own	El del combo
+k7eb62fdced	Every free melee blow or parry (RE6, throw; not the knife parry nor Wesker's guard) of the trainer costs stamina (an arc around the health ring; costs set below). At 0, a red arc fills up: until it is full, no melee, no dodge, no quick shot, no knife parry of the trainer, no ground roll, and Chris takes his injured pose. The trainer's dodges (the slide, the dives and RE6's ground moves included), the game's melee moves and dodges, Wesker's guard, the ground rolls and the struggles cost nothing but stop the refill during their animation (with "Strict stamina", each trainer dodge costs its slider, in Melee > Dodge). Dying: empty stamina, and the red arc waits for a heal (while health is at 1). A heal refills the stamina. The slider sets the number of points (and the length of the arc).	Cada golpe de cuerpo a cuerpo libre o bloqueo (RE6, proyección; no el bloqueo con cuchillo ni la guardia de Wesker) del trainer cuesta resistencia (un arco alrededor del anillo de vida; costes ajustables abajo). A 0, se llena un arco rojo: hasta que esté lleno, ni cuerpo a cuerpo, ni esquiva, ni disparo rápido, ni bloqueo con cuchillo del trainer, ni voltereta en el suelo, y Chris adopta su pose de herido. Las esquivas del trainer (el deslizamiento, las zambullidas y los movimientos en el suelo de RE6 incluidos), los cuerpo a cuerpo y esquivas del juego, la guardia de Wesker, las volteretas en el suelo y los forcejeos no cuestan nada pero detienen el llenado durante su animación (con «Resistencia estricta», cada esquiva del trainer cuesta su deslizador, en Cuerpo a cuerpo > Dodge). Moribundo: resistencia vacía, y el arco rojo espera una curación (mientras la vida esté a 1). Una curación llena la resistencia. El deslizador ajusta el número de puntos (y la longitud del arco).
+keff858cd87	Chris RE5 Arm Back	Chris RE5 Arm Back
+k26939b7da4	Chris RE5 Arm Front	Chris RE5 Arm Front
+k374934bba8	Chris RE5 Duo move (TAG NECK, Reunion)	Chris RE5 Golpe dúo (TAG NECK, Reunion)
+ka12c7332ad	Chris RE5 Duo move (TAG UPPER, Reunion)	Chris RE5 Golpe dúo (TAG UPPER, Reunion)
+k08d0d07edf	Chris RE5 Finisher Back	Chris RE5 Finisher Back
+k064096bd36	Chris RE5 Finisher Front	Chris RE5 Finisher Front
+kdfe07546ef	Chris RE5 Ground	Chris RE5 Ground
+k8a3ad23e10	Chris RE5 Head Flash	Chris RE5 Head Flash
+k4fec8e819c	Chris RE5 Help	Chris RE5 Help
+k7fc6b12195	Chris RE5 Leg Back	Chris RE5 Leg Back
+kded7ef310a	Chris RE5 Leg Front	Chris RE5 Leg Front
+k5725fa0e33	Chris RE5 Throw	Chris RE5 Proyección
+k9f9b1dfb1b	Chris RE6 Arm Front	Chris RE6 Arm Front
+k6a616325f7	Chris RE6 Finisher Front	Chris RE6 Finisher Front
+k136ace8b25	Chris RE6 Head Flash	Chris RE6 Head Flash
+kd1be6715b6	Chris RE6 Leg Back	Chris RE6 Leg Back
+kf91dd592a2	Chris does this dodge at once, whatever direction he moves in. The slider: its cost with "Strict stamina" (all the way left, "block only": it only stops the refill).	Chris hace esta esquiva al instante, sea cual sea su dirección de movimiento. El deslizador: su coste con «Resistencia estricta» (todo a la izquierda, «solo bloqueo»: solo detiene el llenado).
+k0e85fe2a0f	Chris plays this Resident Evil 6 move as soon as the shortcut is pressed, turned to the nearest enemy (3 m): it hurts the enemies his limbs touch during the blow and he is invincible during the whole move. The animation comes from your RE6 files (motions\\re6_melee.lmt).	Chris ejecuta este movimiento de Resident Evil 6 en cuanto se pulsa el atajo, girado hacia el enemigo más cercano (3 m): hiere a los enemigos que tocan sus extremidades durante el golpe y es invencible durante todo el movimiento. La animación viene de tus archivos de RE6 (motions\\re6_melee.lmt).
+k69b780cfd1	Fall (shot in the leg while running)	Caída (disparo en la pierna corriendo)
+k01d13c232d	Ticked: at each attack while moving back, one of the two elbows at random.	Marcada: en cada ataque retrocediendo, uno de los dos codazos al azar.
+k39ed25288d	Ticked: at each sprint attack, one of the three blows at random (shoulder, jump kick, variant).	Marcada: en cada ataque en sprint, uno de los tres golpes al azar (hombro, patada en salto, variante).
+k508ac34eaa	Helena's combo (RE6)	Combo de Helena (RE6)
+kf92ae2248c	Chris's combo (RE6)	Combo de Chris (RE6)
+k767ab483cc	Jake's combo (RE6)	Combo de Jake (RE6)
+kb7d5cb409c	Leon's combo (RE6)	Combo de Leon (RE6)
+kda966a13ae	As in RE6: pressing the aim key while sprinting starts the slide; its legs hit the enemies (small damage, reactions below). The slider: its cost with "Strict stamina" (all the way left, "block only": it only stops the refill).	Como en RE6: pulsar la tecla de apuntar durante el sprint inicia el deslizamiento; sus piernas golpean a los enemigos (poco daño, reacciones abajo). El deslizador: su coste con «Resistencia estricta» (todo a la izquierda, «solo bloqueo»: solo detiene el llenado).
+k95fbe54cf8	RE6 counter (leaping enemies)	Contraataque RE6 (enemigos que saltan)
+k1786c7fbae	RE6 counter with a two-handed weapon (leaping enemies)	Contraataque RE6 con un arma a dos manos (enemigos que saltan)
+k60e111fb7c	Knife counter (RE6)	Contraataque con cuchillo (RE6)
+k2428cfb01a	Ada's counter (RE6)	Contraataque de Ada (RE6)
+k109641dfff	Chris's counter (RE6)	Contraataque de Chris (RE6)
+k9c14309591	Jake's counter (RE6)	Contraataque de Jake (RE6)
+kd1e9a48f82	Leon's counter (RE6)	Contraataque de Leon (RE6)
+kb10c128f85	Piers's counter (RE6)	Contraataque de Piers (RE6)
+kfbcbfcecb0	Firearm counter (RE6)	Contraataque con arma de fuego (RE6)
+kdadee7b01c	Bayonet counter (RE6)	Contraataque con bayoneta (RE6)
+ka6a8c2c385	RE6 special counters (armed Majini)	Contraataques especiales de RE6 (Majini armados)
+kda2729bea7	RE6 melee: reaction to the 2nd blow	Cuerpo a cuerpo RE6: reacción al 2.º golpe
+kc53c9d30b4	RE6 melee: reaction to the back elbow	Cuerpo a cuerpo RE6: reacción al codazo hacia atrás
+k51cbb9fe87	RE6 melee: reaction of an already stunned Majini	Cuerpo a cuerpo RE6: reacción de un Majini ya aturdido
+kdf85857264	RE6 melee: reaction to the sprint attack	Cuerpo a cuerpo RE6: reacción al ataque en sprint
+k17207672fb	Barry's RE6 melee	Cuerpo a cuerpo RE6 de Barry
+ka8664d8abc	Chris's RE6 melee	Cuerpo a cuerpo RE6 de Chris
+k41f85da106	Excella's RE6 melee	Cuerpo a cuerpo RE6 de Excella
+kd0b9b03a48	Jill's RE6 melee	Cuerpo a cuerpo RE6 de Jill
+k4348196e72	Josh's RE6 melee	Cuerpo a cuerpo RE6 de Josh
+kc3817a4327	Rebecca's RE6 melee	Cuerpo a cuerpo RE6 de Rebecca
+k6815f10d85	Sheva's RE6 melee	Cuerpo a cuerpo RE6 de Sheva
+k3791ace9ed	Wesker's RE6 melee	Cuerpo a cuerpo RE6 de Wesker
+k4b121d3564	Lying on the ground after an RE6 dodge (aim held): with left or right, Chris rolls to that side; with back, he does RE6's ground back dash (he stays on the ground if you still aim, otherwise he gets up); with forward, he gets up forward and goes on with a forward dive (a forward dash); with no direction, the getup back roll puts him back on his feet. With "Strict stamina", each costs its move's slider (the one of "Forward dodge (RE6)" for the forward dash).	Tumbado en el suelo tras una esquiva RE6 (apuntado mantenido): con izquierda o derecha, Chris rueda hacia ese lado; con atrás, hace el dash atrás en el suelo de RE6 (se queda en el suelo si sigues apuntando, si no se levanta); con adelante, se levanta hacia delante y encadena una zambullida hacia delante (un dash adelante); sin dirección, la voltereta atrás para levantarse lo pone de pie. Con «Resistencia estricta», cada uno cuesta el deslizador de su movimiento (el de «Esquiva adelante (RE6)» para el dash adelante).
+kec4a26cb0a	Shoulder charge	Embestida con el hombro
+k73ebbcefac	Shoulder charge while sprinting (RE6)	Embestida con el hombro en sprint (RE6)
+k9a70444b63	Elbow (no. 30)	Codazo (n.º 30)
+k0fd8eb832b	Back elbow (RE6)	Codazo hacia atrás (RE6)
+k85423190bf	Barry's RE6 back elbow	Codazo hacia atrás RE6 de Barry
+k22ff748240	Barry's RE6 back elbow: random	Codazo hacia atrás RE6 de Barry: aleatorio
+kbac7178f69	Chris's RE6 back elbow	Codazo hacia atrás RE6 de Chris
+k6004084d7c	Chris's RE6 back elbow: random	Codazo hacia atrás RE6 de Chris: aleatorio
+k44a9a06666	Excella's RE6 back elbow	Codazo hacia atrás RE6 de Excella
+kf4fde51ee3	Excella's RE6 back elbow: random	Codazo hacia atrás RE6 de Excella: aleatorio
+k545b164124	Jill's RE6 back elbow	Codazo hacia atrás RE6 de Jill
+k81500501fb	Jill's RE6 back elbow: random	Codazo hacia atrás RE6 de Jill: aleatorio
+kf575bbe497	Josh's RE6 back elbow	Codazo hacia atrás RE6 de Josh
+k2fca664391	Josh's RE6 back elbow: random	Codazo hacia atrás RE6 de Josh: aleatorio
+k241aba351f	Rebecca's RE6 back elbow	Codazo hacia atrás RE6 de Rebecca
+k44d642c26b	Rebecca's RE6 back elbow: random	Codazo hacia atrás RE6 de Rebecca: aleatorio
+k4a444d102b	Sheva's RE6 back elbow	Codazo hacia atrás RE6 de Sheva
+ke8d104de50	Sheva's RE6 back elbow: random	Codazo hacia atrás RE6 de Sheva: aleatorio
+k627db6c337	Wesker's RE6 back elbow	Codazo hacia atrás RE6 de Wesker
+k7881a2b91c	Wesker's RE6 back elbow: random	Codazo hacia atrás RE6 de Wesker: aleatorio
+k04d94a8ccf	Back elbow, variant (RE6)	Codazo hacia atrás, variante (RE6)
+kd506c22cf1	Butt strike on a raised crate (RE6)	Culatazo contra una caja en alto (RE6)
+k0c52dcc5fa	Jake's kick (RE6)	Patada de Jake (RE6)
+k9919e179af	Jake's clearing kick (RE6)	Patada despejada de Jake (RE6)
+ka3dae16fff	Jump kick	Patada en salto
+k449af6707e	Jump kick while sprinting (RE6)	Patada en salto en sprint (RE6)
+kb73fa86e95	Blow without stamina (RE6)	Golpe sin resistencia (RE6)
+k75d028b40f	Blow on a crate on the ground (RE6)	Golpe contra una caja en el suelo (RE6)
+k68ce205f54	Jake's right hook while aiming (RE6)	Gancho derecho de Jake apuntando (RE6)
+ke78cdfe278	Jake's left hook while aiming (RE6)	Gancho izquierdo de Jake apuntando (RE6)
+kac5b31593b	Ground back dash (RE6)	Dash atrás en el suelo (RE6)
+k123bac3ef7	Sliding turn-around (RE6)	Media vuelta deslizándose (RE6)
+kdb6f242b03	Jake's last strike while aiming (RE6)	Último golpe de Jake apuntando (RE6)
+k031ac4d8fe	Dodge (on the spot / roll)	Esquiva (en el sitio / voltereta)
+k3fa2f2b8b5	Dodge while aiming	Esquiva apuntando
+k2c114b9c42	Durability: wear by knife Ground (RE6)	Durabilidad: desgaste por Ground con cuchillo (RE6)
+kb87412dfb1	Durability: wear by knife counter (RE6)	Durabilidad: desgaste por contraataque con cuchillo (RE6)
+kdf810e469d	Durability: wear by throat slash (RE6)	Durabilidad: desgaste por degüello (RE6)
+kda12c98766	Machete disarm (RE6)	Desarme con machete (RE6)
+kccb07906f9	On top of stamina: the game's melee prompts and Wesker's guard (RE7 parry) also cost stamina (their cost sliders), and are refused (and hidden) while the red arc fills (not Wesker's kneeling or injection). Each trainer dodge (slide, dives and RE6's ground moves included) costs the points of its slider (Melee > Dodge; all the way left, "block only": it only stops the refill). The game's dodges stay free.	Además de la resistencia: los prompts de cuerpo a cuerpo del juego y la guardia de Wesker (bloqueo RE7) también cuestan resistencia (sus deslizadores de coste), y se rechazan (y ocultan) mientras se llena el arco rojo (no el arrodillamiento ni la inyección de Wesker). Cada esquiva del trainer (deslizamiento, zambullidas y movimientos en el suelo de RE6 incluidos) cuesta los puntos de su deslizador (Cuerpo a cuerpo > Dodge; todo a la izquierda, «solo bloqueo»: solo detiene el llenado). Las esquivas del juego siguen libres.

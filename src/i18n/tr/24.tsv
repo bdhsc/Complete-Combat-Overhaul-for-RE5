@@ -1,0 +1,19 @@
+k9a5350de7a	Enemies' wait before attacking	Espera de los enemigos antes de atacar
+k704563f05c	Chris: 1st blow of his combo (RE6)	Chris: 1.er golpe de su serie (RE6)
+k11bc41a650	Chris: 2nd blow of his combo (RE6)	Chris: 2.º golpe de su serie (RE6)
+kac31bcabf1	Automatic targeting of the combo (RE6)	Apuntado automático de la serie (RE6)
+k330ec9bf43	Facing the player, enemies (Majini, Executioners, lickers, all of them) often wait a little before attacking: the slider is the share of that wait they keep (100 % = the game's, 50 % = twice as short). At 0 %, they attack as soon as their target is within reach, instead of waiting, circling, side-stepping or backing off. Only while they wait within 8 m of their target; their movements keep their speed.	Frente al jugador, los enemigos (Majini, verdugos, lickers, todos) suelen esperar un poco antes de atacar: el control es la parte de esa espera que conservan (100 % = la del juego, 50 % = el doble de corta). Al 0 %, atacan en cuanto su objetivo está a su alcance, en lugar de esperar, rodearte, dar un paso lateral o retroceder. Solo mientras esperan a menos de 8 m de su objetivo; sus movimientos conservan su velocidad.
+k7f28ccbc98	First person: camera depth : ON	Primera persona: profundidad de la cámara: ACTIVADO
+k15351531ae	First person: camera height : ON	Primera persona: altura de la cámara: ACTIVADO
+ke0b3d72d69	First person: camera width : ON	Primera persona: anchura de la cámara: ACTIVADO
+k679c0d1ee6	First person: follow the body's rotations : ON	Primera persona: seguir las rotaciones del cuerpo: ACTIVADO
+k816d96859a	First person: near clip distance : ON	Primera persona: distancia de recorte cercana: ACTIVADO
+k93c5678732	First-person field of view : ON	Campo de visión en primera persona: ACTIVADO
+k1ba51517fb	Free camera when standing still : ON	Cámara libre en reposo: ACTIVADO
+kac0f161687	Iron sight aiming : ON	Apuntado con miras de hierro: ACTIVADO
+k176266c864	Keep the normal camera in melee : ON	Mantener la cámara normal en el cuerpo a cuerpo: ACTIVADO
+k6a8274f322	The two blows of the RE6 melee combo (and those with a two-handed weapon): at the start of each blow, player 1 turns towards the nearest enemy (3 m). The sprint attacks, the backward elbow strikes and the blow without stamina still go straight ahead.	Los dos golpes de la serie del cuerpo a cuerpo RE6 (y los de un arma a dos manos): al inicio de cada golpe, el jugador 1 se gira hacia el enemigo más cercano (3 m). Los ataques en carrera, los codazos hacia atrás y el golpe sin resistencia siguen yendo de frente.
+kaecfba6076	Slide camera (RE6): depth : ON	Cámara en deslizamiento (RE6): profundidad: ACTIVADO
+k239ed95024	Slide camera (RE6): height : ON	Cámara en deslizamiento (RE6): altura: ACTIVADO
+k9be0128907	Slide camera (RE6): width : ON	Cámara en deslizamiento (RE6): anchura: ACTIVADO
+ka73be0bb90	A running grab (a Majini charging at you bare-handed) parried with the RE6-style parry: Chris counters it with RE6's sweep instead of his riposte, and the Majini falls as when shot in the leg while running. A grab on the spot keeps the normal counter.	Un agarre a la carrera (un Majini que se lanza contra ti con las manos desnudas) bloqueado con el bloqueo estilo RE6: Chris lo contrarresta con el barrido de RE6 en lugar de su contraataque, y el Majini cae como cuando se le dispara en la pierna mientras corre. Un agarre en el sitio conserva el contraataque normal.

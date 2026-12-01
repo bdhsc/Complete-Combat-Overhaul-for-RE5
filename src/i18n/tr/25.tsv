@@ -1,0 +1,18 @@
+k68c364716c	Alternative knife: Leon's knife slash (RE4)	Cuchillo alternativo: tajo de cuchillo de Leon (RE4)
+k1b655eec18	RE4-style grab escape (Leon)	Liberación al estilo RE4 (Leon)
+k4c4fb71867	First person: camera depth : ON	Primera persona: profundidad de la cámara: ACTIVADO
+ked35c4f5ac	First person: camera height : ON	Primera persona: altura de la cámara: ACTIVADO
+k7201ab9909	First person: camera width : ON	Primera persona: anchura de la cámara: ACTIVADO
+k80433dc308	First person: follow the body's rotations : ON	Primera persona: seguir las rotaciones del cuerpo: ACTIVADO
+k799c556606	First person: near clip distance : ON	Primera persona: distancia de recorte cercana: ACTIVADO
+k09c063e957	First-person field of view : ON	Campo de visión en primera persona: ACTIVADO
+k9b45bf8e5f	Free camera when standing still : ON	Cámara libre en reposo: ACTIVADO
+k3ac350adb3	Iron sight aiming : ON	Apuntado con miras de hierro: ACTIVADO
+k861259d8a1	Keep the normal camera in melee : ON	Mantener la cámara normal en el cuerpo a cuerpo: ACTIVADO
+kef209c825d	The blow given while aiming with Chris's alternative knife becomes Leon's knife slash from RE4, upwards, straight ahead or downwards following the camera like the game's blow. Its damage and the moment it hits stay the game's, and Chris can walk during the blow.	El golpe dado apuntando con el cuchillo alternativo de Chris se convierte en el tajo de cuchillo de Leon de RE4, hacia arriba, de frente o hacia abajo según la cámara, como el golpe del juego. Su daño y el momento en que acierta siguen siendo los del juego, y Chris puede caminar durante el golpe.
+k99f8029872	Leon's front escape (RE4)	Liberación frontal de Leon (RE4)
+k70b5f04f0d	When player 1 frees himself from a Majini holding him from the front, he plays Leon's RE4 escape (he pushes it off with a kick) and the Majini plays its victim's part, instead of the game's push-off. Its settings are those of "Leon's front escape (RE4)" in Leon's tab of the Free melee. While dying, the game's escape.	Cuando el jugador 1 se libera de un Majini que lo sujeta de frente, hace la liberación de Leon de RE4 (lo aparta de una patada) y el Majini hace su papel de víctima, en lugar del empujón del juego. Sus ajustes son los de «Liberación frontal de Leon (RE4)» en la pestaña de Leon del Cuerpo a cuerpo libre. Moribundo, la liberación del juego.
+k2ab46d2dcb	Slide camera (RE6): depth : ON	Cámara en deslizamiento (RE6): profundidad: ACTIVADO
+k51a3ec84ee	Slide camera (RE6): height : ON	Cámara en deslizamiento (RE6): altura: ACTIVADO
+k2f3f53d325	Slide camera (RE6): width : ON	Cámara en deslizamiento (RE6): anchura: ACTIVADO
+k13e4b3efa5	Sound log (research): failed	Registro de sonidos (investigación): fallido

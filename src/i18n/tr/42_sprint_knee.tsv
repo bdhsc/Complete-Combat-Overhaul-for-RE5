@@ -1,0 +1,6 @@
+# 2026-11-29: RE6's sprint attack n° 36 named (user: a flying knee).
+k6efb9dde93	Flying knee	Rodillazo en salto
+k0f5d270f82	Ticked: at each sprint attack, one of the four blows at random (shoulder, jump kick, flying knee, Leon's RE9 running kick).	Marcada: en cada ataque en sprint, uno de los cuatro golpes al azar (hombro, patada en salto, rodillazo en salto, patada en carrera de Leon de RE9).
+# 2026-11-29: the parry table's wear slider up to "casse l'arme".
+kebe266671e	breaks the weapon	rompe el arma
+k72047709b4	Knife (or axe) durability points the parry takes, from 0 (no wear) to "breaks the weapon" at the far right: the parry always breaks the weapon, unless its durability is infinite. A row never set shows the wear it gives: the row above's, otherwise the parry's own (Knife durability). Click without dragging to type a number (3001 = breaks the weapon).	Puntos de durabilidad del cuchillo (o del hacha) que quita el bloqueo, de 0 (sin desgaste) a «rompe el arma» totalmente a la derecha: el bloqueo rompe el arma siempre, salvo si su durabilidad es infinita. Una fila nunca ajustada muestra el desgaste que da: el de la fila de arriba, si no el del bloqueo (Durabilidad del cuchillo). Un clic sin arrastrar para escribir un número (3001 = rompe el arma).

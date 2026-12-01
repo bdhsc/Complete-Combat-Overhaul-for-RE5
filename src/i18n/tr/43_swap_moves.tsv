@@ -1,0 +1,143 @@
+# 2026-11-29: the melee swap's new choices (the free melee's moves), character / game / move.
+k8f8d694abc	Leon RE4 Roundhouse kick	Leon RE4 Patada circular
+kc4ee56350d	Leon RE4 Kick on a kneeling enemy	Leon RE4 Patada a un enemigo arrodillado
+kc703bbfe34	Leon RE4 High kick	Leon RE4 Patada alta
+ka126a980b2	Leon RE4 Jump kick	Leon RE4 Patada en salto
+k3508abc3f3	Leon RE4 Suplex	Leon RE4 Suplex
+kc21275d3a7	Leon RE4 Front escape	Leon RE4 Liberación de frente
+kb67a4faf9f	Wesker RE4 Palm strike	Wesker RE4 Golpe de palma
+k1b0485526a	HUNK RE4 Neck break	HUNK RE4 Rompecuellos
+k78461bcecd	HUNK RE4 Kick	HUNK RE4 Patada
+kaf7ab82f18	Krauser RE4 Double kick	Krauser RE4 Doble patada
+k238a0dc356	Krauser RE4 Knee strike	Krauser RE4 Rodillazo
+k3e9ebf82d1	Leon RE4 Remake Kick after parry A	Leon RE4 Remake Patada tras el bloqueo A
+kdea65d0d67	Leon RE4 Remake Kick after parry B	Leon RE4 Remake Patada tras el bloqueo B
+k56e71983fa	Leon RE4 Remake Kick after parry C	Leon RE4 Remake Patada tras el bloqueo C
+k6cd565dcf6	Leon RE4 Remake Suplex	Leon RE4 Remake Suplex
+k47fdb883b0	Leon RE4 Remake Knife escape	Leon RE4 Remake Liberación con cuchillo
+kd311fd79ef	Leon RE4 Remake Knife escape from Mendez	Leon RE4 Remake Liberación con cuchillo contra Mendez
+k38f1b93ce9	Leon RE4 Remake Knife escape from a dog	Leon RE4 Remake Liberación con cuchillo contra un perro
+k53d19381e3	Leon RE4 Remake Back grab escape A	Leon RE4 Remake Liberación de espaldas A
+kdc6aa86208	Leon RE4 Remake Back grab escape B	Leon RE4 Remake Liberación de espaldas B
+ke30c671285	Leon RE4 Remake Knife Finisher from the front	Leon RE4 Remake Finisher de frente con cuchillo
+k5482e99618	Leon RE4 Remake Knife Finisher from behind	Leon RE4 Remake Finisher por la espalda con cuchillo
+ka3d03736c3	Leon RE4 Remake Knife Finisher from the front, kneeling enemy	Leon RE4 Remake Finisher de frente con cuchillo, enemigo arrodillado
+kd9b094d528	Leon RE4 Remake Knife Finisher from behind, kneeling enemy	Leon RE4 Remake Finisher por la espalda con cuchillo, enemigo arrodillado
+k2c3bea9f0a	Leon RE4 Remake Knife Ground	Leon RE4 Remake Ground con cuchillo
+k9da89bc3ad	Leon RE4 Remake Knife parry (test)	Leon RE4 Remake Bloqueo con cuchillo (prueba)
+kf30010417e	Leon RE4 Remake Perfect parry (test)	Leon RE4 Remake Bloqueo perfecto (prueba)
+k0c38c77aa2	Leon RE4 Remake Parry, knife drawn (test)	Leon RE4 Remake Bloqueo, cuchillo desenvainado (prueba)
+k1d2e1cdfb7	Leon RE4 Remake Parry to the left (test)	Leon RE4 Remake Bloqueo a la izquierda (prueba)
+kf4eddf2617	Leon RE4 Remake Parry to the right (test)	Leon RE4 Remake Bloqueo a la derecha (prueba)
+k66950faa7f	Leon RE4 Remake Failed parry (test)	Leon RE4 Remake Bloqueo fallido (prueba)
+kc0998b4b1c	Leon RE4 Remake Lethal knife escape, alone (test)	Leon RE4 Remake Liberación mortal con cuchillo, en solitario (prueba)
+k99e8f3d198	Leon RE4 Remake Grab parried, alone (test)	Leon RE4 Remake Agarre bloqueado, en solitario (prueba)
+k2e8129c28d	Leon RE4 Remake Grab parried B, alone (test)	Leon RE4 Remake Agarre bloqueado B, en solitario (prueba)
+k47affbfb23	Leon RE4 Remake Knife kill, alone (test)	Leon RE4 Remake Remate con cuchillo, en solitario (prueba)
+k2477eb22d4	Leon RE4 Remake Stealth kill, alone (test)	Leon RE4 Remake Ejecución sigilosa, en solitario (prueba)
+k79882734a0	Leon RE4 Remake Knife finisher on a kneeling enemy, alone (test)	Leon RE4 Remake Remate con cuchillo a un enemigo arrodillado, en solitario (prueba)
+k5d13b3d64a	Leon RE4 Remake Escape without a knife, alone (test)	Leon RE4 Remake Liberación sin cuchillo, en solitario (prueba)
+kd3401fe599	Josh RE5 Throw (Finisher Front)	Josh RE5 Proyección (Finisher Front)
+kd8cbfa3106	Chris RE5 Combo blow 1 against Wesker	Chris RE5 Golpe 1 del combo contra Wesker
+kec9ffa2478	Chris RE6 1st blow of his combo	Chris RE6 1.er golpe de su serie
+k8844e8423f	Chris RE6 2nd blow of his combo	Chris RE6 2.º golpe de su serie
+k75e2c6632d	Chris RE6 Counter	Chris RE6 Contraataque
+kf0ff591bf2	Chris RE6 Knife quick shot	Chris RE6 Disparo rápido con cuchillo
+kc8403a86ee	Chris RE6 Backward knife quick shot	Chris RE6 Disparo rápido con cuchillo hacia atrás
+k5c492870cf	Leon RE6 1st blow of his combo	Leon RE6 1.er golpe de su serie
+kb325a75aed	Leon RE6 2nd blow of his combo	Leon RE6 2.º golpe de su serie
+k49aad8f291	Leon RE6 Counter	Leon RE6 Contraataque
+k21042b597e	Helena RE6 1st blow of her combo	Helena RE6 1.er golpe de su serie
+k1494fb82e5	Helena RE6 2nd blow of her combo	Helena RE6 2.º golpe de su serie
+k45cff327ae	Piers RE6 Counter	Piers RE6 Contraataque
+kafe3550513	Jake RE6 1st blow of his combo	Jake RE6 1.er golpe de su serie
+kcf725dcd42	Jake RE6 2nd blow of his combo	Jake RE6 2.º golpe de su serie
+k1db19e93e1	Jake RE6 Counter	Jake RE6 Contraataque
+k3b9b604525	Sherry RE6 1st blow of her combo	Sherry RE6 1.er golpe de su serie
+k97d72f3403	Sherry RE6 2nd blow of her combo	Sherry RE6 2.º golpe de su serie
+kf477d430c6	Ada RE6 Counter	Ada RE6 Contraataque
+k2892f1bb68	RE6 1st blow with a two-handed weapon	RE6 1.er golpe con un arma a dos manos
+kd97299a0dc	RE6 2nd blow with a two-handed weapon	RE6 2.º golpe con un arma a dos manos
+k03e51de8a0	RE6 Shoulder charge while sprinting	RE6 Embestida con el hombro en sprint
+k83d9eff681	RE6 Jump kick while sprinting	RE6 Patada en salto en sprint
+kdbd6d5c738	RE6 Flying knee while sprinting	RE6 Rodillazo en salto en sprint
+k7da3227eed	RE6 Back elbow	RE6 Codazo hacia atrás
+k7fafa0c6ea	RE6 Back elbow, variant	RE6 Codazo hacia atrás, variante
+k6cc9287c9b	RE6 Blow without stamina	RE6 Golpe sin resistencia
+k5f89c2d899	RE6 Butt strike on a raised crate	RE6 Culatazo a una caja elevada
+kd69bf96c0c	RE6 Blow on a crate on the ground	RE6 Golpe a una caja en el suelo
+k4dad6587f7	RE6 Counter (leaping enemies)	RE6 Contraataque (enemigos que saltan)
+k37dde010de	RE6 Counter with a two-handed weapon (leaping enemies)	RE6 Contraataque con un arma a dos manos (enemigos que saltan)
+kc09b6e06b0	RE6 Bayonet counter	RE6 Contraataque con bayoneta
+k26aedb105f	RE6 Sweep against grabs	RE6 Barrido contra los agarres
+k341878b0fe	RE6 Machete disarm	RE6 Desarme del machete
+ka6da8a5655	RE6 Firearm counter	RE6 Contraataque al arma de fuego
+k54ab1b5465	RE6 Counter against club, wrench or axe 1	RE6 Contraataque contra maza, llave o hacha 1
+k272fc8716b	RE6 Counter against club, wrench or axe 2	RE6 Contraataque contra maza, llave o hacha 2
+k30ee9710ca	RE6 Weapon steal	RE6 Robo de arma
+k0b5b0fb1d7	RE6 Execution against a wall	RE6 Ejecución contra una pared
+ke758f17df3	RE6 Execution against a barrier, from the side	RE6 Ejecución contra una barrera, de lado
+k904c2ac24a	RE6 Execution against a table or a barrier, from the front	RE6 Ejecución contra una mesa o una barrera, de frente
+k221b916c14	RE6 Execution from below, enemy facing	RE6 Ejecución desde abajo, enemigo de frente
+kbb9efef53e	RE6 Execution from below, enemy facing away	RE6 Ejecución desde abajo, enemigo de espaldas
+kae8bf48e5e	RE6 Execution from above, enemy facing	RE6 Ejecución desde arriba, enemigo de frente
+kfefd22cd6b	RE6 Execution from above, enemy facing away	RE6 Ejecución desde arriba, enemigo de espaldas
+kcebc38a288	RE6 Kick into the void	RE6 Patada al vacío
+k5486aa920c	RE6 Over the barrier into the void, enemy facing away	RE6 Por encima de la barrera al vacío, enemigo de espaldas
+ka24bdd75f6	RE6 Over the barrier into the void, enemy facing	RE6 Por encima de la barrera al vacío, enemigo de frente
+ka58f89ef20	Leon RE9 Running kick	Leon RE9 Patada en carrera
+k6380e46409	Leon RE9 Gun Finisher with the handgun	Leon RE9 Gun Finisher con la pistola
+k3f666bd8fe	Leon RE9 Two-handed Gun Finisher	Leon RE9 Gun Finisher a dos manos
+kd062b4e1d7	Leon RE9 Gun Finisher with the magnum	Leon RE9 Gun Finisher con el mágnum
+kb605c271db	Leon RE9 Axe counter	Leon RE9 Contraataque con el hacha
+ke17f09ca95	Leon RE9 Axe Finisher from the front	Leon RE9 Finisher de frente con el hacha
+kf2ee20866c	Leon RE9 Axe Finisher from behind	Leon RE9 Finisher por la espalda con el hacha
+k08eea81eba	Leon RE9 Axe Finisher from the front, enemy kneeling	Leon RE9 Finisher de frente con el hacha, enemigo arrodillado
+kadf05aa2d2	Leon RE9 Axe Finisher from behind, enemy kneeling	Leon RE9 Finisher por la espalda con el hacha, enemigo arrodillado
+k7e0ce1fa6d	Leon RE9 Axe Ground	Leon RE9 Ground con el hacha
+kbb78139b94	Leon RE9 Axe Leg Back	Leon RE9 Leg Back con el hacha
+kbb3a6d52ad	Leon RE9 Axe grab escape	Leon RE9 Liberación con el hacha
+kcd71a52c8b	Flying knee while sprinting (RE6)	Rodillazo en salto en sprint (RE6)
+# The swap's dodges (2026-11-29).
+k56605e3fec	Leon RE4 Side dive	Leon RE4 Salto lateral
+k3bb036a89c	Leon RE4 Back jump	Leon RE4 Salto hacia atrás
+ked1ea10d04	Leon RE4 Laser dive	Leon RE4 Salto de los láseres
+k4633316870	Leon RE4 Forward roll	Leon RE4 Voltereta hacia delante
+k16ba292833	Leon RE4 Wall run	Leon RE4 Carrera por la pared
+kbff88623c7	Jill RE5 Guard pose	Jill RE5 Pose de guardia
+k25a37dc39d	RE6 In-place dodge	RE6 Esquiva en el sitio
+k11e20c79af	RE6 Forward dodge	RE6 Esquiva adelante
+k7be046d286	RE6 Back dodge	RE6 Esquiva atrás
+k1dab0aadec	RE6 Left dodge	RE6 Esquiva izquierda
+k548e96205d	RE6 Right dodge	RE6 Esquiva derecha
+k8121c28ab3	RE6 Slide	RE6 Deslizamiento
+k2f2063a8dd	RE6 Sliding turn-around	RE6 Media vuelta deslizándose
+k32d3b5e710	RE6 Getup in place	RE6 Levantarse en el sitio
+k19ed9bb8fc	RE6 Getup after the slide	RE6 Levantarse tras el deslizamiento
+k95c3ce005e	RE6 Getup forward	RE6 Levantarse adelante
+kc2b28d16cd	RE6 Getup left	RE6 Levantarse izquierda
+k0f0f3e04bb	RE6 Getup right	RE6 Levantarse derecha
+k90efc510e2	RE6 Getup back left	RE6 Levantarse atrás izquierda
+k3259a83205	RE6 Getup back right	RE6 Levantarse atrás derecha
+k095581faac	RE6 Getup from the in-place dodge	RE6 Levantarse de la esquiva en el sitio
+kc3119196a8	RE6 Ground roll left	RE6 Voltereta en el suelo a la izquierda
+kc19da6907a	RE6 Ground roll right	RE6 Voltereta en el suelo a la derecha
+k0ed63f3070	RE6 Getup back roll	RE6 Voltereta atrás para levantarse
+k8d134b8f89	RE6 Ground back dash	RE6 Dash atrás en el suelo
+k6db62d5d86	Jill RE3 Remake Forward dodge	Jill RE3 Remake Esquiva hacia delante
+k80eabb3f27	Jill RE3 Remake Back dodge	Jill RE3 Remake Esquiva hacia atrás
+k198823c23e	Jill RE3 Remake Left dodge	Jill RE3 Remake Esquiva a la izquierda
+k4acc9cb694	Jill RE3 Remake Right dodge	Jill RE3 Remake Esquiva a la derecha
+kc4d9ae2c61	Jill RE3 Remake Forward dodge while aiming	Jill RE3 Remake Esquiva hacia delante al apuntar
+kd58d98181c	Jill RE3 Remake Back dodge while aiming	Jill RE3 Remake Esquiva hacia atrás al apuntar
+k2d7f2ec869	Jill RE3 Remake Left dodge while aiming	Jill RE3 Remake Esquiva a la izquierda al apuntar
+k8036dd6406	Jill RE3 Remake Right dodge while aiming	Jill RE3 Remake Esquiva a la derecha al apuntar
+k5cff56b124	Jill RE3 Remake Perfect forward dodge	Jill RE3 Remake Esquiva perfecta hacia delante
+k53d6330fd3	Jill RE3 Remake Perfect back dodge	Jill RE3 Remake Esquiva perfecta hacia atrás
+k51abe1cf91	Jill RE3 Remake Perfect left dodge	Jill RE3 Remake Esquiva perfecta a la izquierda
+kd0ebfd3803	Jill RE3 Remake Perfect right dodge	Jill RE3 Remake Esquiva perfecta a la derecha
+k716514ba6d	Jill RE3 Remake Perfect forward dodge while aiming	Jill RE3 Remake Esquiva perfecta hacia delante al apuntar
+k76b4c94fc2	Jill RE3 Remake Perfect back dodge while aiming	Jill RE3 Remake Esquiva perfecta hacia atrás al apuntar
+k2db9c39ee5	Jill RE3 Remake Perfect left dodge while aiming	Jill RE3 Remake Esquiva perfecta a la izquierda al apuntar
+k028b2ad238	Jill RE3 Remake Perfect right dodge while aiming	Jill RE3 Remake Esquiva perfecta a la derecha al apuntar
+ke2dbda8088	As in Resident Evil Requiem: after breaking free from an enemy that held him, an aim within 5 seconds begins with Leon's draw and is one-handed (near a wall or an enemy, its close variant, and the move from one to the other); it goes back to normal 4 seconds after the draw or the last shot. For every weapon type.	Como en Resident Evil Requiem: tras liberarse de un enemigo que lo sujetaba, una puntería en los 5 segundos siguientes empieza con el desenfundado de Leon y se hace a una mano (cerca de una pared o de un enemigo, su variante cercana, y el paso de una a otra); vuelve a la normal 4 segundos después del desenfundado o del último disparo. Para cada tipo de arma.

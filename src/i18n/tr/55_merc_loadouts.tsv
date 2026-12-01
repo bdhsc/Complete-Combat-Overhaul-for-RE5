@@ -1,0 +1,12 @@
+# 2026-12-01: the imported characters' Mercenaries loadouts (inventory editor).
+ke43ceda4b1	Apply now	Aplicar ahora
+ke26ae4c608	No inventory to save (no player loaded)	No hay inventario que guardar (ningún jugador cargado)
+k68be617939	No loadout saved: the game's.	Ningún equipamiento guardado: el del juego.
+kfe23de7b57	Clear	Borrar
+kec37e67baa	Save the current inventory	Guardar el inventario actual
+k69293d38f2	Each imported character's loadout in Mercenaries: at the start of every round played with it, its inventory and its sheath's knife are replaced by the ones saved here. Set player 1's inventory with the editor (Player 1), then « Save the current inventory » in the character's tab. Without a saved loadout it keeps the game's.	El equipamiento de cada personaje importado en Mercenarios: al principio de cada ronda jugada con él, su inventario y el cuchillo de su funda se sustituyen por los guardados aquí. Ajusta el inventario del jugador 1 con el editor (Jugador 1) y luego « Guardar el inventario actual » en la pestaña del personaje. Sin equipamiento guardado conserva el del juego.
+k3a3631b847	Mercenaries per character	Mercenarios por personaje
+k05bcad12d5	the game's	el del juego
+kf9a8a15d93	Mercenaries loadout saved: 	Equipamiento de Mercenarios guardado:
+kd61fae01d6	Sheath:	Funda:
+k5077131f3c	Each imported character's loadout in Mercenaries: at the start of every round played with it, its inventory and its sheath's knife are replaced by the ones saved here. Set player 1's inventory with the editor (Player 1), then « Save the current inventory » in the character's tab. The rounds of each saved weapon become its magazine size for this character. Without a saved loadout it keeps the game's.	El equipamiento de cada personaje importado en Mercenarios: al principio de cada ronda jugada con él, su inventario y el cuchillo de su funda se sustituyen por los guardados aquí. Ajusta el inventario del jugador 1 con el editor (Jugador 1) y luego « Guardar el inventario actual » en la pestaña del personaje. Las balas de cada arma guardada pasan a ser el tamaño de su cargador para este personaje. Sin equipamiento guardado conserva el del juego.

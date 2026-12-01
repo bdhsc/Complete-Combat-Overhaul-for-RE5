@@ -1,0 +1,52 @@
+# 2026-11-27: RE9 / RE4 Remake kick rows and their swaps, Chris's blow mixes, RE9's two-phase reticle, Leon's animation tests.
+kc041c81332	 : a move is already playing	 : ya hay un movimiento en curso
+k1500e972f1	With « RE9 reticle », the largest deviation of a bullet fired with the reticle open, in degrees around the aimed point (the circle drawn is that deviation at the aimed distance). Shotguns also keep their own spread. Unticked: shots stay accurate even open.	Con « Retícula de RE9 », la desviación máxima de una bala disparada con la retícula abierta, en grados alrededor del punto apuntado (el círculo dibujado es esa desviación a la distancia apuntada). Las escopetas conservan además su propia dispersión. Desmarcado: los disparos siguen precisos aunque esté abierta.
+kabed8c1f0b	With « RE9 reticle », the points of critical hit chance (exploding head) lost by a bullet fired with the reticle open: 15 % = a handgun with a 50 % chance goes down to 35 %. Closed, the weapon keeps its whole chance.	Con « Retícula de RE9 », los puntos de probabilidad de golpe crítico (cabeza que explota) que pierde una bala disparada con la retícula abierta: 15 % = una pistola con 50 % de probabilidad baja a 35 %. Cerrada, el arma conserva toda su probabilidad.
+kb7c4084ad8	Chris RE5 Blow (enemy staggered in the legs, random)	Chris RE5 Golpe (enemigo aturdido en las piernas, al azar)
+k2ad6357f3c	Chris RE5 Blow (enemy staggered in the head, random)	Chris RE5 Golpe (enemigo aturdido en la cabeza, al azar)
+k2439bd9f6b	Chris's blow: enemy staggered in the legs	Golpe de Chris: enemigo aturdido en las piernas
+kdeaadf8b9c	Chris's blow: enemy staggered in the legs (Arm Back)	Golpe de Chris: enemigo aturdido en las piernas (Arm Back)
+k568c0a03fe	Chris's blow: enemy staggered in the legs (Josh's Arm Front)	Golpe de Chris: enemigo aturdido en las piernas (Arm Front de Josh)
+k574ecc8529	Chris's blow: enemy staggered in the legs (Help)	Golpe de Chris: enemigo aturdido en las piernas (Help)
+k65eb37f443	Chris's blow: enemy staggered in the legs (Krauser's knee)	Golpe de Chris: enemigo aturdido en las piernas (rodillazo de Krauser)
+k1229b4acd1	Chris's blow: enemy staggered in the head	Golpe de Chris: enemigo aturdido en la cabeza
+kd229f83c8f	Chris's blow: enemy staggered in the head (RE6 Arm Front)	Golpe de Chris: enemigo aturdido en la cabeza (Arm Front de RE6)
+k9f8679e462	Chris's blow: enemy staggered in the head (Arm Front)	Golpe de Chris: enemigo aturdido en la cabeza (Arm Front)
+k1e3c3f851b	Chris's blow: enemy staggered in the head (Josh's Head Flash)	Golpe de Chris: enemigo aturdido en la cabeza (Head Flash de Josh)
+k8ea3fa9429	Chris's blow: enemy staggered in the head (first blow of the combo against Wesker)	Golpe de Chris: enemigo aturdido en la cabeza (golpe 1 del combo contra Wesker)
+k55352fbb89	Leon's blow (RE4 Remake): enemy staggered in the legs	Golpe de Leon (RE4 Remake): enemigo aturdido en las piernas
+k5585e60554	Leon's blow (RE4 Remake): enemy staggered in the legs (2)	Golpe de Leon (RE4 Remake): enemigo aturdido en las piernas (2)
+k96d64fb006	Leon's blow (RE4 Remake): enemy staggered in the legs (3)	Golpe de Leon (RE4 Remake): enemigo aturdido en las piernas (3)
+k6c16982186	Leon's blow (RE4 Remake): enemy staggered in the legs (4)	Golpe de Leon (RE4 Remake): enemigo aturdido en las piernas (4)
+kbfd311111a	Leon's blow (RE4 Remake): enemy staggered in the head	Golpe de Leon (RE4 Remake): enemigo aturdido en la cabeza
+k47a4465a40	Leon's blow (RE4 Remake): enemy staggered in the head (2)	Golpe de Leon (RE4 Remake): enemigo aturdido en la cabeza (2)
+k1817473df9	Leon's blow (RE4 Remake): enemy staggered in the head (3)	Golpe de Leon (RE4 Remake): enemigo aturdido en la cabeza (3)
+k51bd803043	Leon's blow (RE4 Remake): enemy staggered in the head (4)	Golpe de Leon (RE4 Remake): enemigo aturdido en la cabeza (4)
+k744242fda1	Leon's blow (RE4 Remake): enemy staggered in the head (5)	Golpe de Leon (RE4 Remake): enemigo aturdido en la cabeza (5)
+kb25272002a	Leon's blow (RE9): enemy staggered in the legs	Golpe de Leon (RE9): enemigo aturdido en las piernas
+k2971df96f8	Leon's blow (RE9): enemy staggered in the legs (2)	Golpe de Leon (RE9): enemigo aturdido en las piernas (2)
+kbe5858afff	Leon's blow (RE9): enemy staggered in the legs (3)	Golpe de Leon (RE9): enemigo aturdido en las piernas (3)
+k2f6fece4a0	Leon's blow (RE9): enemy staggered in the legs (4)	Golpe de Leon (RE9): enemigo aturdido en las piernas (4)
+k62b9b291ef	Leon's blow (RE9): enemy staggered in the legs (5)	Golpe de Leon (RE9): enemigo aturdido en las piernas (5)
+k9cd9de26f2	Leon's blow (RE9): enemy staggered in the legs (6)	Golpe de Leon (RE9): enemigo aturdido en las piernas (6)
+k7edb46bc4f	Leon's blow (RE9): enemy staggered in the head	Golpe de Leon (RE9): enemigo aturdido en la cabeza
+k4117189ce5	Leon's blow (RE9): enemy staggered in the head (2)	Golpe de Leon (RE9): enemigo aturdido en la cabeza (2)
+k96c795448d	Leon's blow (RE9): enemy staggered in the head (3)	Golpe de Leon (RE9): enemigo aturdido en la cabeza (3)
+k6eda60db4c	Leon's blow (RE9): enemy staggered in the head (4)	Golpe de Leon (RE9): enemigo aturdido en la cabeza (4)
+k6c93b73b0e	Leon's running kick (RE9)	Patada en carrera de Leon (RE9)
+k2c11342eb4	Plays on Chris, in place, the Resident Evil Requiem Leon handgun animation chosen with the slider (1 to 41: aims, shots, draw, holster, regrip, running shots and their variants), with its number and name. Take a handgun in hand. Tell me which ones are the quick shots, the close-range aim (close combat, against a wall) and the draw after a struggle.	Reproduce en Chris, en el sitio, la animación de pistola de Leon de Resident Evil Requiem elegida con el control (1 a 41: apuntados, disparos, desenfundar, enfundar, reagarre, disparos corriendo y sus variantes), con su número y su nombre. Lleva una pistola en la mano. Dime cuáles son los quick shots, el apuntado de cerca (combate cercano, contra una pared) y el desenfundar tras un forcejeo.
+k4905efa72a	Plays on Chris, in place, the Resident Evil Requiem Leon blow chosen with the slider (1 to 17: his kicks, his elbow, his hook, his step in), with its number and name. Tell me which ones come out on an enemy staggered in the head and which ones on an enemy staggered in the legs.	Reproduce en Chris, en el sitio, el golpe de Leon de Resident Evil Requiem elegido con el control (1 a 17: sus patadas, su codazo, su gancho, su paso adelante), con su número y su nombre. Dime cuáles salen con un enemigo aturdido en la cabeza y cuáles con un enemigo aturdido en las piernas.
+k8e942e87ee	Plays on Chris, in place, the Resident Evil 4 Remake Leon kick chosen with the slider (1 to 8: his blows after a stagger), with its number and name. Tell me which ones come out on an enemy staggered in the head and which ones in the legs.	Reproduce en Chris, en el sitio, la patada de Leon de Resident Evil 4 Remake elegida con el control (1 a 8: sus golpes tras un aturdimiento), con su número y su nombre. Dime cuáles salen con un enemigo aturdido en la cabeza y cuáles en las piernas.
+k49c34ae305	Leon RE4 Remake Blow (enemy staggered in the legs)	Leon RE4 Remake Golpe (enemigo aturdido en las piernas)
+k1fc720efe4	Leon RE4 Remake Blow (enemy staggered in the head)	Leon RE4 Remake Golpe (enemigo aturdido en la cabeza)
+kcbf73da754	Leon RE9 Blow (enemy staggered in the legs)	Leon RE9 Golpe (enemigo aturdido en las piernas)
+k178306a686	Leon RE9 Blow (enemy staggered in the head)	Leon RE9 Golpe (enemigo aturdido en la cabeza)
+k5ab9ba2ac2	Replaces RE5's reticle with Resident Evil Requiem's, its own for each kind of weapon: wide when Chris starts aiming (and after each shot), it closes after the slider's delay. Open, bullets go at random within its circle and critical hits are less likely (options below); closed, the shot is accurate and the critical is the weapon's (or its sliders' in the weapon table). With the mouse as with the pad. The drawing is temporary until RE9's reticles are captured.	Sustituye la retícula de RE5 por la de Resident Evil Requiem, propia de cada tipo de arma: ancha cuando Chris empieza a apuntar (y tras cada disparo), se cierra tras el retraso del control. Abierta, las balas salen al azar dentro de su círculo y los golpes críticos son menos probables (opciones de abajo); cerrada, el disparo es preciso y el crítico es el del arma (o el de sus controles de la tabla de armas). Con el ratón como con el mando. El dibujo es provisional hasta capturar las retículas de RE9.
+kb4853408a9	RE9 reticle (two phases)	Retícula de RE9 (dos fases)
+k19bd26fb16	RE9 reticle: fewer criticals (open)	Retícula de RE9: menos críticos (abierta)
+kb260799318	RE9 reticle: shot spread (open)	Retícula de RE9: dispersión de los disparos (abierta)
+k27dc5c9e64	Test: Leon's animation (RE9 / RE4 Remake)	Prueba: animación de Leon (RE9 / RE4 Remake)
+k228ff913a3	Test: Leon's weapon animations (RE9)	Prueba: animaciones de armas de Leon (RE9)
+kdaac202376	Test: Leon's kicks (RE4 Remake)	Prueba: patadas de Leon (RE4 Remake)
+k3614f937c5	Test: Leon's kicks (RE9)	Prueba: patadas de Leon (RE9)
+k2bc07179dc	re9_leon_moves.lmt missing from the motions folder	falta re9_leon_moves.lmt en la carpeta motions

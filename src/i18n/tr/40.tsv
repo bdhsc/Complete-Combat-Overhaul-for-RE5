@@ -1,0 +1,230 @@
+# 2026-11-29: Parade > Réactions des ennemis (the table by enemy, weapon and attack; its reactions, wear and damage).
+kaabf6a1042	(not parried yet)	(aún no bloqueado)
+k6cf57dfa15	(not met yet)	(aún no encontrada)
+k8e11b54ae4	2nd blow	2.º golpe
+k71eaf15fae	3rd blow	3.er golpe
+k0806877934	Adjule (dogs)	Adjule (perros)
+k9211fc3c2c	Add an attack to this weapon...	Añadir un ataque a esta arma...
+k2913422623	Animal (uEm65)	Animal (uEm65)
+k5f53a4b8e8	Animal (uEm70)	Animal (uEm70)
+kea143ec2ee	Attack	Ataque
+k60eb897ab0	Attack (2)	Ataque (2)
+k2fc5734cbe	Attack (kick, backhand, slam)	Ataque (patada, revés, aplastamiento)
+k51bb859ef6	Attack (without the device)	Ataque (sin el dispositivo)
+k783055fb4b	Attack (held)	Ataque (sujetada)
+kbfa4d808fa	Attack on the ground (without the device)	Ataque en el suelo (sin el dispositivo)
+k239b075f62	Mercenaries attack	Ataque de Mercenarios
+kf0b151062a	Attack while waiting	Ataque esperando
+kb7f285f9dd	Jumping attack	Ataque saltando
+k0a74dae39c	Unknown attack	Ataque desconocido
+k8576d63107	Deadly attack	Ataque mortal
+k43fe2df5a8	Sweep	Barrido
+k6fb393447a	Leap	Salto
+kcd850c03bd	Leap (grab)	Salto (agarre)
+kd49bda9982	Leap from the ceiling	Salto desde el techo
+kcea1829830	Leap from a wall	Salto desde una pared
+k4cb67375ad	Leap to pin him down	Salto para derribarlo
+k86f1fb76ec	Leap at the throat	Salto a la garganta
+kef0c6bebfe	Shield	Escudo
+k2cf1be88e5	Bottle	Botella
+k0efb12661c	Arm flailing	Brazo en todas direcciones
+k6c3c4a0bc8	Crossbow bolt	Virote de ballesta
+kec3b834827	What the enemies do when the table says « Default » (and always for the RE6 parry).	Lo que hacen los enemigos cuando la tabla dice « Por defecto » (y siempre para el bloqueo RE6).
+kd4e1aee46c	Charge	Embestida
+k6634eedb30	Shield charge	Embestida con escudo
+kf21bfc018e	Chain	Cadena
+k1ae1e36d6b	Chain (long)	Cadena (larga)
+k8151350d60	Search an enemy, a weapon, an attack	Buscar un enemigo, un arma, un ataque
+ke9254262b4	Fall	Caída
+k39f57ac3d0	Game classes:	Clases del juego:
+k24a01bef46	Wrench	Llave
+keac8dda80c	2-blow combo	Combo de 2 golpes
+k818d150a5e	4-blow combo	Combo de 4 golpes
+kd8674dd939	Wing blow	Golpe de ala
+k713f4fce11	Two-handed weapon blow	Golpe de arma a dos manos
+ka3a430e052	One-handed weapon blow	Golpe de arma a una mano
+kd0d3552b9a	Body blow	Golpe con el cuerpo
+k79e809df6e	Rifle butt blow	Culatazo
+kfb848cc501	Knee strike	Rodillazo
+k271c07ed4a	Knee strike (start)	Rodillazo (inicio)
+k4e5953f2c7	Spear thrust	Lanzazo
+kf3d9cee594	Leg strike	Golpe de pata
+kc8eaf764fe	Kick	Patada
+kd2bd6f0029	Kick (2)	Patada (2)
+k6021df7e08	High kick	Patada alta
+k911c4e104d	Punch	Puñetazo
+k86ddd5b73a	Punch (big Majini)	Puñetazo (Majini gordo)
+kb853b2a8c3	Pole blow	Golpe de poste
+kc3cf82b5c2	Headbutt	Cabezazo
+k56a70a8f5b	Downward blow	Golpe descendente
+k53b0b71355	Arm blow	Golpe de brazo
+k5641961e6a	Backward blow	Golpe hacia atrás
+ke209e51b66	Spinning blow	Golpe girando
+k856d636ca0	Horizontal blow	Golpe horizontal
+k5b7fd1f2a1	Deadly blow	Golpe mortal
+k80eeb526da	Blow taken (the parry fails, damage taken)	Golpe recibido (el bloqueo falla, recibes el daño)
+k3584be93b9	Quick blow	Golpe rápido
+k8726b243b2	Hit (drill)	Golpeado (taladro)
+k8a308e8290	Hit (high)	Golpeada (arriba)
+k849035007c	Hit (middle)	Golpeada (en medio)
+k57894a2cb1	Hit (opens a melee attack)	Golpeado (abre un cuerpo a cuerpo)
+k6abbf45cb9	Hit (flinch, no prompt)	Golpeado (sobresalto, sin prompt)
+k5e29510c6e	Hit in a series (DmgCombo)	Golpeado en serie (DmgCombo)
+kaa54dd75c6	Upward blow	Golpe hacia arriba
+k28f807ea51	Vertical blow (downward)	Golpe vertical (descendente)
+k85de1af6a8	Torch blows	Golpes de antorcha
+ke9b249d59c	Blows in every direction	Golpes en todas direcciones
+k9550e2815a	Crocodile	Cocodrilo
+kc14bfcf1e0	Core hit	Núcleo golpeado
+kb1e659ae65	Last attack parried:	Último ataque bloqueado:
+k17b17c38ab	Last attack parried: none yet.	Último ataque bloqueado: ninguno por ahora.
+kc95c763c47	Dynamite	Dinamita
+k52a56ce570	Decapitation	Decapitación
+k99538ad041	Damage: default	Daño: por defecto
+k572ff20326	Damage: no	Daño: no
+k62620f3aa6	Damage: yes	Daño: sí
+k228e81be26	Enraged	Enfurecido
+k0adc4ba26d	Execution (grab)	Ejecución (agarre)
+k707d25eaeb	Sickle	Hoz
+k8755e8989e	Lunge (start)	Estocada (inicio)
+k62bc03e76d	Lunge (grab)	Estocada (agarre)
+kf69410aff8	Drill (grab)	Taladro (agarre)
+k95faff05fa	Ground strike	Golpe al suelo
+k1b12539b29	Slide	Deslizamiento
+k415beaaa02	Club	Garrote
+k200a241d07	Barbed-wire club	Garrote con alambre de espino
+k052d300559	Big spear	Lanza grande
+kb0fcc91e8f	Big spear (start)	Lanza grande (inicio)
+k30893a5581	Claws	Garras
+k7eea319957	Axe	Hacha
+ka869c24ca5	Axe (other model)	Hacha (otro modelo)
+k1d0aada6ec	Axe man (Lost in Nightmares)	Hombre del hacha (Lost in Nightmares)
+k410ca94040	Ignored (parried, the enemy does not react)	Ignorado (bloqueado, el enemigo no reacciona)
+kffd7282375	Interrupted 3 (Abort 0x20)	Interrumpido 3 (Abort 0x20)
+k193d02cdc4	Irving (monster)	Irving (monstruo)
+k7238272a5e	Javelin	Jabalina
+k0f1ff25f3e	Spit	Chorro
+k83b011dd57	Jill (second part)	Jill (segunda parte)
+kfc6fb75188	Jill (first part)	Jill (primera parte)
+k2b80b68da6	Kamikaze	Kamikaze
+kbe2b288e61	Kipepeo	Kipepeo
+k14887b6bfe	Swallows him	Lo traga
+kdf19e78e82	Swallows him (2)	Lo traga (2)
+kfb2dffaf62	Wraps around him	Lo enrosca
+k3b42d10fdb	Spear behind the shield	Lanza tras el escudo
+k34ab69fabb	Jumping spear	Lanza saltando
+k6a009498bf	Throw	Lanzamiento
+k6619264a4b	Tongue	Lengua
+ka0b54b8520	Tongue (grab)	Lengua (agarre)
+ke721c2265c	The riposte's damage on the enemy. Default: the parry's own (the perfect parry only on a bare-handed enemy, a grab parried with the knife the knife's damage; none when the reaction is « Ignored »). Yes: always (the Free melee's perfect parry damage, or the knife's on a grab). No: never.	El daño de la réplica al enemigo. Por defecto: el del bloqueo (el bloqueo perfecto solo contra un enemigo desarmado, un agarre bloqueado con el cuchillo el daño del cuchillo; ninguno cuando la reacción es « Ignorado »). Sí: siempre (el del bloqueo perfecto del Cuerpo a cuerpo libre, o el del cuchillo en un agarre). No: nunca.
+k27463dfc8e	Licker	Licker
+k6341fcf5c3	Long combo	Combo largo
+ka3c5d72f8c	Long combo (vertical blow)	Combo largo (golpe vertical)
+k5b6d0ee8c3	Long combo (start)	Combo largo (inicio)
+k038d55d18c	Long combo (end)	Combo largo (final)
+k8c28433c06	Bare hands	Manos desnudas
+kd930eb1bb2	Majini	Majini
+k8befb2c12c	Gatling Majini	Majini Gatling
+k3344635ec6	Majini on a motorbike	Majini en moto
+k6bb040c9ee	Chop	Golpe de canto
+k007ab90269	Chop (start)	Golpe de canto (inicio)
+ke9e59d2f8e	Shows its core	Muestra su núcleo
+kbebb3de358	Bite	Mordisco
+ka1cca1e865	Bite while swimming	Mordisco nadando
+k44e1c3deea	Bite on the raft	Mordisco en la balsa
+k0a297d41da	Throat bite	Mordisco en la garganta
+kb2af58ea23	Ndesu	Ndesu
+k9cd800b678	Object thrown by a Majini	Objeto lanzado por un Majini
+k787d6350f1	Scenery objects	Objetos del escenario
+k2ffd0c520a	RE7 parry (Wesker's guard)	Bloqueo RE7 (guardia de Wesker)
+k73633e57bc	Knife parry	Bloqueo con cuchillo
+k13443e7ba4	Knife parry with the axe	Bloqueo con cuchillo usando el hacha
+k45da8c7284	Parasite: headbutt	Parásito: cabezazo
+k612faf487a	Parasite: backward headbutt	Parásito: cabezazo hacia atrás
+k60d670af25	Parasite: horizontal blow	Parásito: golpe horizontal
+kd8c0408a6d	Parasite: vertical blow	Parásito: golpe vertical
+k1010f400e8	Parasite: blows in every direction	Parásito: golpes en todas direcciones
+k3edf5853d4	Parasite: devours	Parásito: devora
+kbcd95a3974	Parasite: devours (from behind)	Parásito: devora (por detrás)
+k442b862590	Parasite: devours (from the front)	Parásito: devora (de frente)
+ke205de8111	Parasite: head-first rush	Parásito: embestida de cabeza
+kb61908def9	Parasite: smash	Parásito: aplastamiento
+k694199c8b1	Spider parasite	Parásito araña
+ka6716756a0	Parasites (heads)	Parásitos (cabezas)
+k3967e063c2	Stake	Estaca
+k129daccee6	Pincer 1	Pinza 1
+k7ddb165db1	Pincer 2	Pinza 2
+kbd68def9d9	Pincer 2 (follow-up)	Pinza 2 (continuación)
+k626afb2755	Dive	Picado
+k0dbb9d73c9	Spins (DmgSpin)	Gira (DmgSpin)
+k38caa78007	Stomp	Pisotón
+k95b9118960	Durability points of the knife (or the axe) the parry takes off. Drag left down to « default »: the value of the row above, else the parry's normal wear (Knife durability). Ctrl + click to type a number.	Puntos de durabilidad del cuchillo (o del hacha) que quita el bloqueo. Arrastra a la izquierda hasta « por defecto »: el valor de la fila de arriba, si no el desgaste normal del bloqueo (Durabilidad del cuchillo). Ctrl + clic para escribir un número.
+kc5a5fd814d	Popokarimu	Popokarimu
+k4acc0835e3	For every enemy and each of its attacks (the Majini by the weapon they hold, the projectiles by their kind): the reaction caused by the RE7 parry (Wesker's guard), the knife parry and the knife parry made with an RE9 axe, the durability they cost and the riposte's damage. « Default » takes the row above (a variant its attack, a weapon its « All its attacks », then « All weapons »), else the default reactions further down. An attack that plays several motions gets a row per variant once two were parried; the last attack parried is highlighted. The RE6 parry keeps its own settings.	Para cada enemigo y cada uno de sus ataques (los Majini según el arma que llevan, los proyectiles según su tipo): la reacción que provocan el bloqueo RE7 (guardia de Wesker), el bloqueo con cuchillo y el bloqueo con cuchillo hecho con un hacha de RE9, la durabilidad que cuestan y el daño de la réplica. « Por defecto » toma la fila de arriba (una variante su ataque, un arma sus « Todos sus ataques », luego « Todas las armas »), si no las reacciones por defecto más abajo. Un ataque que juega varios movimientos recibe una fila por variante en cuanto se han bloqueado dos; el último ataque bloqueado se resalta. El bloqueo RE6 conserva sus propios ajustes.
+k6685f52670	Projectile	Proyectil
+k808cc6b761	Projectiles	Proyectiles
+k6f499f6439	Blown away	Despedido
+kaf448d7104	Scissor tail	Cola en tijera
+kd1100b6dc1	Reaper	Reaper
+k6eb93e3284	Recoil without prompt	Retroceso sin prompt
+kc3a580078c	Backs off	Retrocede
+kec9250e0e9	Slides back	Retrocede deslizándose
+kb4ca917c44	Pushed back (far)	Repelida (lejos)
+k5f664ab1fb	Pushed back (near)	Repelida (cerca)
+k9448632ecb	Backhand (big Majini)	Revés (Majini gordo)
+kc97c88585b	Rocket	Cohete
+k6a60a962b5	Rush	Embestida
+k35c6f2d63f	Rush from the side	Embestida de lado
+kf5483ef556	Rush from the front	Embestida de frente
+k2f130cb23f	Spinning rush	Embestida girando
+kaaa6936342	Dynamite rush	Embestida con dinamita
+kb5a0e84ea9	Torch rush	Embestida con antorcha
+k535ed91174	Rush, two-handed weapon	Embestida, arma a dos manos
+k7833101589	Rush, one-handed weapon	Embestida, arma a una mano
+k21d319335e	Rush, stun rod	Embestida, porra eléctrica
+ka63e7abd23	Enemy reactions	Reacciones de los enemigos
+k2b8c3dc139	Default reactions	Reacciones por defecto
+k3e86f8d789	Grab	Agarre
+k2b5d077f00	Grab (lifts him)	Agarre (lo levanta)
+kbbdc469c68	Execution grab	Agarre de ejecución
+k6d3b5ddc92	Grab from afar	Agarre a distancia
+kdc21794711	Grab up close	Agarre de cerca
+k367df31bcb	Arm grab	Agarre del brazo
+k6c63b02714	Running grab	Agarre corriendo
+kbc075b13b1	Deadly grab	Agarre mortal
+kba93c19d0a	Shoulder grab	Agarre al hombro
+k01b2205e44	Struggles	Forcejea
+kbd88659f69	Guards	Se protege
+k6062ed49e4	Guards (Guard)	Se protege (Guard)
+k40a560c06c	Overturns	Vuelca
+k7904bdd862	Shake	Sacudida
+k29747719d0	Its young	Sus crías
+kf74d3de11b	Only the attacks already parried	Solo los ataques ya bloqueados
+kd8bf0d40ba	Stunned (opens the throw)	Aturdida (abre la proyección)
+kbc437aeca8	Tentacle	Tentáculo
+k342b817b83	Tentacle (2)	Tentáculo (2)
+k6a78d8343c	Tentacle (3)	Tentáculo (3)
+kd11be10b7c	Tentacle (attack)	Tentáculo (ataque)
+k1e3dac2475	Guard tentacle	Tentáculo de guardia
+ke736e422de	Falls (as at the end of its grab)	Cae (como al final de su agarre)
+k2e0bdcd528	Burning torch	Antorcha encendida
+k65acf2787e	Tornado	Tornado
+k965ad02ef8	All weapons	Todas las armas
+k7b1dfb586c	All its attacks	Todos sus ataques
+k0b876f36a2	Head hit (head stagger)	Golpe en la cabeza (head stagger)
+kc3db104935	Uroboros	Uroboros
+k558406dccb	Uroboros Aheri	Uroboros Aheri
+k8b58d7313a	Uroboros Mkono	Uroboros Mkono
+kb3f7d7a106	Staggers	Se tambalea
+k8a754f1f42	Show	Ver
+kf1c062fba9	Wesker (Lost in Nightmares)	Wesker (Lost in Nightmares)
+kf9246dbf4f	Wesker (volcano)	Wesker (volcán)
+k4472d53e70	motion	mov.
+k461311ae4a	wear	desgaste
+k236e238b53	wear: default	desgaste: por defecto
+kc85743c8ea	variant	variante
+ke38417b4e0	On its knees (its parasite comes out)	De rodillas (sale su parásito)
+k2bcd81a1e9	Down	En el suelo
+k8ea904b5c7	Down (backwards)	En el suelo (hacia atrás)
+k25c0e31eea	Down (forwards)	En el suelo (hacia delante)
+k22d27a2a17	Smash	Aplastamiento

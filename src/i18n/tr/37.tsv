@@ -1,0 +1,74 @@
+# 2026-11-25: the key names (hotkeys.cpp KeyName), the camera presets' names, the spawnable enemies' names, a sheath refusal.
+k7327b43c9e	Activate the preset « 	Activar el preset «
+ka4ddf4bfa2	Adjule (dog)	Adjule (perro)
+ke30eff9251	Alt	Alt
+kd519aac3b3	Alt Gr	Alt Gr
+kdf42ed5f28	No other weapon to take in hand to put this one in the sheath	No hay otra arma que tomar en la mano para guardar esta en la funda
+k5146422c4f	Down	Abajo
+k346793d836	Executioner	Verdugo
+k37b8d0427e	Right click	Clic derecho
+k466a13d86c	Left click	Clic izquierdo
+k1dc10a8ced	Middle click	Clic central
+kdd6a02a553	Ctrl	Ctrl
+k53dfe8d866	Right Ctrl	Ctrl derecho
+k8edb1640d8	Left Ctrl	Ctrl izquierdo
+kc73d793d93	Right	Derecha
+k474567513a	Default	Por defecto
+k0ab59cb968	Enter	Intro
+k187b56318b	Space	Espacio
+k4251065f15	End	Fin
+kd8be759fef	Left	Izquierda
+k72c9301be7	Big Majini	Majini grande
+k9ef48e7c7a	Up	Arriba
+kb052e1cd3c	Insert	Insert
+k97cb2d32de	Shift	Mayús
+k786cdaa3ce	Right Shift	Mayús derecha
+k92d74d992e	Left Shift	Mayús izquierda
+ke4ed87417c	Majini (variant)	Majini (variante)
+k8795b13b6c	Majini (village)	Majini (aldea)
+k7d4bbfbb6a	Giant Majini	Majini gigante
+kcfd8532bd6	Chainsaw Majini	Majini de la motosierra
+k47dc753c28	Pad 10	Mando 10
+kd5203e007a	Pad 11	Mando 11
+k7b76c707dd	Pad A	Mando A
+k700bf96578	Pad B	Mando B
+k21bb53c2d2	Pad Back	Mando Back
+keae4906b06	Pad L3	Mando L3
+k94d255d9a9	Pad LB	Mando LB
+k0fac526a69	Pad LT	Mando LT
+kf1b4b9a9be	Pad R3	Mando R3
+kd0882d41b3	Pad RB	Mando RB
+kf6db4b40e6	Pad RT	Mando RT
+k5c56fc3ec6	Pad Start	Mando Start
+kf43f759dac	Pad X	Mando X
+kb78698af22	Pad Y	Mando Y
+k9b226e85b0	Pad D-pad down	Mando cruceta abajo
+kea686d3a52	Pad D-pad right	Mando cruceta derecha
+k07bb2ad1e6	Pad D-pad left	Mando cruceta izquierda
+k6ccb5321f2	Pad D-pad up	Mando cruceta arriba
+ke94b6342a2	Wheel down	Rueda abajo
+ked3b5cea11	Wheel up	Rueda arriba
+k62e962580b	Home	Inicio
+k33ffc7ffa6	Page Down	Av Pág
+k8b08e32462	Page Up	Re Pág
+k84399b82fd	Numpad 	Teclado num.
+k8eefc2cb89	Numpad *	Teclado num. *
+kab0fb541eb	Numpad +	Teclado num. +
+k2d937b64b4	Numpad -	Teclado num. -
+kf56d1c1950	Numpad .	Teclado num. .
+kec7744ce16	Numpad /	Teclado num. /
+k3ac66484d6	Chicken	Pollo
+k3739e33f49	Mouse 4	Ratón 4
+k9093cbda71	Mouse 5	Ratón 5
+k47b2e638e9	Right stick down	Stick derecho abajo
+ke6e63e45bb	Right stick right	Stick derecho derecha
+k626391370c	Right stick left	Stick derecho izquierda
+keb683b9109	Right stick up	Stick derecho arriba
+kb3a3794831	Left stick down	Stick izquierdo abajo
+k61be585254	Left stick right	Stick izquierdo derecha
+k91ada2f1ad	Left stick left	Stick izquierdo izquierda
+k268856e70c	Left stick up	Stick izquierdo arriba
+kf3d90e9ec2	Delete	Supr
+kfe06eb6459	Tab	Tab
+k77b5754833	Key 0x%02X	Tecla 0x%02X
+k12dd1963dd	Caps Lock	Bloq Mayús

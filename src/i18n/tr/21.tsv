@@ -1,0 +1,122 @@
+# 2026-11-12 (3): the options added since the v1.0 export.
+k809bb46bde	Leon: 1st blow of his combo (RE6)	Leon: 1.er golpe de su serie (RE6)
+k9a3e13525f	Leon: 2nd blow of his combo (RE6)	Leon: 2.º golpe de su serie (RE6)
+k041376a233	Leon RE6 Arm Front	Leon RE6 Arm Front
+k8b9c82d4ff	Leon RE6 Finisher Front	Leon RE6 Finisher Front
+k5d5ab69354	Leon RE6 Ground	Leon RE6 Ground
+k8ed640e5fe	Leon RE6 Head Flash	Leon RE6 Head Flash
+k1c24219867	Leon RE6 Leg Back	Leon RE6 Leg Back
+k8313ac2b58	Melee (global)	Cuerpo a cuerpo (global)
+k09f9252b4c	Free melee Ada RE6	Cuerpo a cuerpo libre Ada RE6
+k045a067e5b	Free melee Chris RE6	Cuerpo a cuerpo libre Chris RE6
+k45268c2615	Free melee Helena RE6	Cuerpo a cuerpo libre Helena RE6
+kc4c43be087	Free melee Jake RE6	Cuerpo a cuerpo libre Jake RE6
+kdab62f04ce	Free melee Leon RE6	Cuerpo a cuerpo libre Leon RE6
+kc16ade88ff	Free melee Piers RE6	Cuerpo a cuerpo libre Piers RE6
+k02ff860ee3	Free melee RE6	Cuerpo a cuerpo libre RE6
+k4ab5dd347d	Free melee Sherry RE6	Cuerpo a cuerpo libre Sherry RE6
+k6f8bf4877b	Melee · Ada	Cuerpo a cuerpo · Ada
+k6c9091b46b	Melee · Agent	Cuerpo a cuerpo · Agente
+k248d868bd6	Melee · Barry	Cuerpo a cuerpo · Barry
+k370e274eb2	Melee · Chris	Cuerpo a cuerpo · Chris
+k602fd23fc2	Melee · Excella	Cuerpo a cuerpo · Excella
+k70de42a8ae	Melee · Helena	Cuerpo a cuerpo · Helena
+ka589d70d4d	Melee · Jake	Cuerpo a cuerpo · Jake
+k3addc98dc7	Melee · Jill	Cuerpo a cuerpo · Jill
+k1768dc7263	Melee · Josh	Cuerpo a cuerpo · Josh
+ka0ef9b4ed3	Melee · Leon	Cuerpo a cuerpo · Leon
+kdd17a86ed8	Melee · Piers	Cuerpo a cuerpo · Piers
+k7ab624597c	Melee · Rebecca	Cuerpo a cuerpo · Rebecca
+k62624a6b79	Melee · Sherry	Cuerpo a cuerpo · Sherry
+k5b7fec2e1e	Melee · Sheva	Cuerpo a cuerpo · Sheva
+kd5421e0439	Melee · Wesker	Cuerpo a cuerpo · Wesker
+kae06e5af99	Only works while aiming (weapon or knife): with no direction, Chris dodges on the spot (Quick Duck); with a direction held (forward, back, left, right), a roll to that side (or the dodges of his character's style, table above). With "Strict stamina", it costs the slider of the dodge played.	Solo funciona apuntando (arma o cuchillo): sin dirección, Chris esquiva en el sitio (Quick Duck); con una dirección mantenida (adelante, atrás, izquierda, derecha), voltereta hacia ese lado (o las esquivas del estilo de su personaje, tabla de arriba). Con «Resistencia estricta», cuesta el deslizador de la esquiva ejecutada.
+kd03dfeaaf6	RE6 parry: sweep against grabs	Bloqueo RE6: barrido contra los agarres
+kc29e087355	While sprinting, the attack key near an enemy (4 m): this blow.	Durante el sprint, la tecla de ataque cerca de un enemigo (4 m): este golpe.
+kf0b0de5713	Piers RE6 Finisher Front	Piers RE6 Finisher Front
+k1df9b285d7	Piers RE6 Head Flash	Piers RE6 Head Flash
+kdc85293577	Piers RE6 Leg Back	Piers RE6 Leg Back
+ke112a153da	Points taken by each free melee blow, quick shot or parry-throw of the trainer (the dodges each have their slider, in Melee > Dodge, for strict stamina).	Puntos quitados por cada golpe de cuerpo a cuerpo libre, disparo rápido o bloqueo-proyección del trainer (las esquivas tienen cada una su deslizador, en Cuerpo a cuerpo > Dodge, para la resistencia estricta).
+ke91491cef4	Handgun low pose (RE6)	Pose baja con pistola (RE6)
+k792e66f74c	RE5 Trainer loaded — Insert for the menu	RE5 Trainer cargado — Insert para el menú
+k0d9b2b271f	RE6 Knife counter	RE6 Contraataque con cuchillo
+k2742a47add	RE6 Ground (two-handed weapon)	RE6 Ground (arma a dos manos)
+k36493ad92d	RE6 Ground (knife)	RE6 Ground (cuchillo)
+k1a49db828b	RE6 · Barry	RE6 · Barry
+k0478eb46bf	RE6 · Chris	RE6 · Chris
+k6866f083dc	RE6 · Excella	RE6 · Excella
+k0ea87a1594	RE6 · Jill	RE6 · Jill
+k84adccf57b	RE6 · Josh	RE6 · Josh
+ka34c221878	RE6 · Rebecca	RE6 · Rebecca
+ka301a4c005	RE6 · Sheva	RE6 · Sheva
+ke5ab8ec08b	RE6 · Wesker	RE6 · Wesker
+k008da2a8aa	RE6 Knife throat slash	RE6 Degüello con cuchillo
+k9ddd06a226	Rebecca RE5 Arm Back	Rebecca RE5 Arm Back
+kaf45c3d4a2	Rebecca RE5 Arm Front	Rebecca RE5 Arm Front
+k5cc667734f	Rebecca RE5 Duo move (TAG HOOK, Reunion)	Rebecca RE5 Golpe dúo (TAG HOOK, Reunion)
+k68fb995f9a	Rebecca RE5 Finisher Back	Rebecca RE5 Finisher Back
+kcc4bca9dfb	Rebecca RE5 Finisher Front	Rebecca RE5 Finisher Front
+k3fd9461588	Rebecca RE5 Ground	Rebecca RE5 Ground
+kebdfd34e3d	Rebecca RE5 Head Flash	Rebecca RE5 Head Flash
+kba58315ba1	Rebecca RE5 Help	Rebecca RE5 Help
+k6aa8d02065	Rebecca RE5 Leg Back	Rebecca RE5 Leg Back
+kc547f91958	Rebecca RE5 Leg Front	Rebecca RE5 Leg Front
+kb799873673	Research: plays on Chris the RE6 melee move chosen by the slider (the common AcA list, then each character's moves, Jake, the knife...), without blow or enemy. The message gives its list and its number in RE6, and its attack type. The slider's + and - keys go to the next or previous one.	Investigación: ejecuta en Chris el movimiento de cuerpo a cuerpo de RE6 elegido con el deslizador (la lista común AcA, luego los movimientos de cada personaje, Jake, el cuchillo...), sin golpe ni enemigo. El mensaje da su lista y su número en RE6, y su tipo de ataque. Las teclas + y - del deslizador pasan al siguiente o al anterior.
+k8c8000964c	Getup back roll (RE6)	Voltereta atrás para levantarse (RE6)
+kfebc782998	Ground roll right (RE6)	Voltereta en el suelo a la derecha (RE6)
+k73cc372a6f	Ground roll left (RE6)	Voltereta en el suelo a la izquierda (RE6)
+kd984613a9b	RE6 settings	Ajustes RE6
+k072264c2e7	Crouch (frozen pose)	Agacharse (pose fija)
+kb765ae74f9	Crouch while aiming (frozen pose)	Agacharse apuntando (pose fija)
+ka30e01affa	Stand up (frozen pose)	Levantarse (pose fija)
+k0b8aa1912d	Sherry RE6 Finisher	Sherry RE6 Finisher
+k61deadbbe4	Sherry RE6 Head Flash	Sherry RE6 Head Flash
+k89f9207c7d	Sherry RE6 Leg Back	Sherry RE6 Leg Back
+k1c22ef527d	Sheva RE5 Arm Back	Sheva RE5 Arm Back
+kb2d8ab5238	Sheva RE5 Arm Front	Sheva RE5 Arm Front
+k11935cb2f0	Sheva RE5 Duo move (TAG ADD, Reunion)	Sheva RE5 Golpe dúo (TAG ADD, Reunion)
+kf1c5e6a077	Sheva RE5 Finisher Back	Sheva RE5 Finisher Back
+k59eeb1a0be	Sheva RE5 Finisher Front	Sheva RE5 Finisher Front
+k7066d37190	Sheva RE5 Ground	Sheva RE5 Ground
+kee5276ba70	Sheva RE5 Head Flash	Sheva RE5 Head Flash
+k6e137c8582	Sheva RE5 Help	Sheva RE5 Help
+keaca039398	Sheva RE5 Leg Back	Sheva RE5 Leg Back
+kba3025d6ff	Sheva RE5 Leg Front	Sheva RE5 Leg Front
+kfea80608be	On a stunned Majini near a wall, a table or a low barrier, each melee prompt (Head Flash, Leg Front / Back, Arm Front / Back, Finisher Front / Back) and the RE6 melee's final blow do RE6's execution against the obstacle instead: Chris smashes its head against the wall, or slams it on the table or the barrier (from the front or the side). The slider is the tolerance: how far Chris and the enemy may be moved to their places (they slide there at the start of the move); the larger it is, the further from the obstacle you can be.	Sobre un Majini aturdido cerca de una pared, una mesa o una barrera baja, cada prompt de cuerpo a cuerpo (Head Flash, Leg Front / Back, Arm Front / Back, Finisher Front / Back) y el golpe final del cuerpo a cuerpo RE6 hacen en su lugar la ejecución de RE6 contra el obstáculo: Chris le aplasta la cabeza contra la pared, o lo estampa contra la mesa o la barrera (de frente o de lado). El deslizador es la tolerancia: hasta dónde se pueden desplazar Chris y el enemigo hacia sus posiciones (se deslizan hasta ellas al inicio del movimiento); cuanto mayor, más lejos del obstáculo se puede estar.
+k054e46dbf3	While the red arc fills, instead of the injured pose: the upper body takes RE6's exhaustion pose (out of breath), standing and moving (in step with its legs). The legs and the speed stay the game's. The file comes from tools/import_re6_motions.py.	Mientras se llena el arco rojo, en lugar de la pose de herido: la parte superior del cuerpo adopta la pose de agotamiento de RE6 (sin aliento), parado y en movimiento (al ritmo de sus piernas). Las piernas y la velocidad siguen siendo las del juego. El archivo viene de tools/import_re6_motions.py.
+k34a4133705	Test: RE6 melee	Prueba: cuerpo a cuerpo de RE6
+kfc039a1ce6	RE6 test	Prueba RE6
+kafea5f5448	Test the scenery detection (RE6 executions)	Probar la detección del entorno (ejecuciones RE6)
+k6c6b39a5c6	An already stunned Majini (slide, quick shot, a shot that makes it stagger, Arm Front...) hit by an RE6 melee blow.	Un Majini ya aturdido (deslizamiento, disparo rápido, un disparo que lo hace tambalearse, Arm Front...) golpeado por un golpe del cuerpo a cuerpo RE6.
+k57efb55093	A Majini near the edge of a ledge (70 cm to 1.40 m), above or below Chris, himself near the edge: the prompt to climb or to jump / go down does RE6's execution instead, without having to stun the enemy. From below Chris pulls it off the ledge and smashes it on the ground (facing or facing away), from above he jumps on it. With "Melee on the fire key", this prompt goes on the attack key while an execution is possible. The slider is the tolerance: how far Chris and the enemy may be moved to their places. Only where the game offers to climb or go down.	Un Majini cerca del borde de un saliente (de 70 cm a 1,40 m), por encima o por debajo de Chris, él mismo cerca del borde: el prompt para trepar o para saltar / bajar hace en su lugar la ejecución de RE6, sin tener que aturdir al enemigo. Desde abajo Chris lo tira del saliente y lo aplasta contra el suelo (de frente o de espaldas), desde arriba le salta encima. Con «Cuerpo a cuerpo con la tecla de disparo», este prompt pasa a la tecla de ataque mientras sea posible una ejecución. El deslizador es la tolerancia: hasta dónde se pueden desplazar Chris y el enemigo hacia sus posiciones. Solo donde el juego propone trepar o bajar.
+k0c036bef6c	A single shortcut: standing still, Chris dodges on the spot (Quick Duck); moving forward or running, a forward roll; moving back, a back roll; moving left or right, a roll to that side (or the dodges of his character's style, table above). With "Strict stamina", it costs the slider of the dodge played.	Un solo atajo: quieto, Chris esquiva en el sitio (Quick Duck); avanzando o corriendo, voltereta adelante; retrocediendo, voltereta atrás; moviéndose a la izquierda o a la derecha, voltereta hacia ese lado (o las esquivas del estilo de su personaje, tabla de arriba). Con «Resistencia estricta», cuesta el deslizador de la esquiva ejecutada.
+k30fc637491	A grab parried with the RE6-style parry: Chris counters it with RE6's sweep instead of his riposte, and the Majini falls as when it is shot in the leg while running.	Un agarre bloqueado con el bloqueo estilo RE6: Chris lo contrarresta con el barrido de RE6 en lugar de su réplica, y el Majini cae como cuando se le dispara en la pierna mientras corre.
+k117c22b891	Units taken from player 1's knife in hand by RE6's knife Ground (once per ground blow, when it hits).	Unidades quitadas al cuchillo en la mano del jugador 1 por el Ground con cuchillo de RE6 (una vez por golpe en el suelo, cuando acierta).
+k3bbe0d9d7b	Units taken from player 1's knife in hand by RE6's knife counter (once per counter, at its blow).	Unidades quitadas al cuchillo en la mano del jugador 1 por el contraataque con cuchillo de RE6 (una vez por contraataque, en su golpe).
+kf74e7759d8	Units taken from player 1's knife in hand by RE6's throat slash (once per throat slash, at its blow).	Unidades quitadas al cuchillo en la mano del jugador 1 por el degüello de RE6 (una vez por degüello, en su golpe).
+kea58925906	Variant (no. 31)	Variante (n.º 31)
+k0491d07372	Wesker RE5 Arm Back	Wesker RE5 Arm Back
+kcd987b2fd7	Wesker RE5 Arm Front	Wesker RE5 Arm Front
+k0c1ba05a3e	Wesker RE5 Sweep	Wesker RE5 Barrido
+k14e6745821	Wesker RE5 Kick 1	Wesker RE5 Patada 1
+k9571746f66	Wesker RE5 Kick 2	Wesker RE5 Patada 2
+kc9cfcd27d7	Wesker RE5 Spinning kick	Wesker RE5 Patada giratoria
+k071f1165db	Wesker RE5 Dodge 5	Wesker RE5 Esquiva 5
+kc1d0a6ecea	Wesker RE5 Back dodge	Wesker RE5 Esquiva atrás
+kff62601208	Wesker RE5 Forward dodge	Wesker RE5 Esquiva adelante
+kc6a2f05ca3	Wesker RE5 Low dodge	Wesker RE5 Esquiva baja
+kdcd5edd48a	Wesker RE5 Right dodge	Wesker RE5 Esquiva derecha
+k5346e1a637	Wesker RE5 Left dodge	Wesker RE5 Esquiva izquierda
+k87bd7866a4	Wesker RE5 Finisher Back	Wesker RE5 Finisher Back
+k9af1c3faf7	Wesker RE5 Finisher Front	Wesker RE5 Finisher Front
+k00b393c741	Wesker RE5 Ground	Wesker RE5 Ground
+k8580334ce9	Wesker RE5 Head Flash	Wesker RE5 Head Flash
+k153738f265	Wesker RE5 Help	Wesker RE5 Help
+k8ac5c408fc	Wesker RE5 Leg Back	Wesker RE5 Leg Back
+kd308fae6f4	Wesker RE5 Leg Front	Wesker RE5 Leg Front
+k7ffeefac6f	Wesker RE5 Kick series	Wesker RE5 Serie de patadas
+k51414f7cca	block only	solo bloqueo
+k79c1bbdbb6	Swaps	Intercambios
+k53738a1518	Writes into trainer.log the walls and low obstacles found around player 1 (3 m), with the height of their top.	Escribe en trainer.log las paredes y los obstáculos bajos encontrados alrededor del jugador 1 (3 m), con la altura de su parte superior.
+k66a6e4974f	Writes into trainer.log, once per second, the arguments and the result of the ledge probe the game casts in front of player 1 (research for RE6's environmental executions).	Escribe en trainer.log, una vez por segundo, los argumentos y el resultado de la sonda de bordes que el juego lanza delante del jugador 1 (investigación para las ejecuciones contra el entorno de RE6).
+k97f4bbd5ba	Knife throat slash (RE6)	Degüello con cuchillo (RE6)

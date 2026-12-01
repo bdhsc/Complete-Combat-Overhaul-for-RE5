@@ -1,0 +1,15 @@
+# 2026-11-30: the women's left hand on the handgun (player.cpp ApplyAimGrip), the parry category, the imported characters' messages.
+kf834ade483	Women: left hand on the handgun when aiming	Mujeres: mano izquierda sobre la pistola al apuntar
+kda60ef37bc	Aiming a handgun, a right-handed woman's left hand (Jill and the imported women played on her) is moved onto the gun by the three sliders « Women aiming: left hand ... » (RE5's grip for women holds it lower than the men's). Not Sheva (left-handed).	Al apuntar con pistola, la mano izquierda de una mujer diestra (Jill y las mujeres importadas, jugadas sobre ella) se mueve sobre el arma con los tres deslizadores « Mujeres apuntando: mano izquierda ... » (el agarre de RE5 para las mujeres la tiene más baja que el de los hombres). No Sheva (zurda).
+k3ffe34144b	Women aiming: left hand side	Mujeres apuntando: mano izquierda lado
+k23d36fb5db	Women aiming: left hand up / down	Mujeres apuntando: mano izquierda arriba / abajo
+k54c42957ec	Women aiming: left hand forward / back	Mujeres apuntando: mano izquierda adelante / atrás
+k3e769f141c	Moves the women's left hand when aiming a handgun, in cm along the gun (forward = towards the barrel). With « Women: left hand on the handgun when aiming ». Immediate.	Mueve la mano izquierda de las mujeres al apuntar con pistola, en cm a lo largo del arma (adelante = hacia el cañón). Con « Mujeres: mano izquierda sobre la pistola al apuntar ». Efecto inmediato.
+k9984a967b1	Women aiming: left thumb curled	Mujeres apuntando: pulgar izquierdo doblado
+k8c816c5098	Curls the women's left thumb towards the index finger when aiming a handgun (degrees; negative: spreads it). With « Women: left hand on the handgun when aiming ». Immediate.	Dobla el pulgar izquierdo de las mujeres hacia el índice al apuntar con pistola (grados; negativo: lo separa). Con « Mujeres: mano izquierda sobre la pistola al apuntar ». Efecto inmediato.
+k1deb500dd7	Parry: reactions	Parada: reacciones
+k4cfafd79fe	 ready: restart at the checkpoint	 listo: reinicia en el punto de control
+k3da7390d32	.arc missing: run tools/re6_char_import.py	.arc ausente: ejecuta tools/re6_char_import.py
+ked067af773	.arc could not be loaded (trainer.log)	.arc no se pudo cargar (trainer.log)
+k811870c280	Archive re6\\	Archivo re6\\
+k6687b3ab98	The archive re6\\	El archivo re6\\

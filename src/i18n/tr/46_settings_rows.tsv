@@ -1,0 +1,3 @@
+# 2026-11-30: each imported character's own melee / parry / dodge settings (settings_rows.hpp).
+k6d76a94067	This imported character's own settings, applied when player 1 plays it (its model loaded). They start as those of the game's character that carries it (Chris for a man, Jill for a woman).	Los ajustes propios de este personaje importado, aplicados cuando el jugador 1 lo juega (su modelo cargado). Al principio, los del personaje del juego que lo lleva (Chris para un hombre, Jill para una mujer).\n
+k05df4fa928	RE6 melee	Cuerpo a cuerpo RE6\n

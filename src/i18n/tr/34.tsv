@@ -1,0 +1,33 @@
+k76123122d4	Weapons: Primal Knife (RE4 Remake)	Armas: Cuchillo primitivo (RE4 Remake)
+kc1e9bbcffa	Weapons: Fighting Knife (RE4 Remake)	Armas: Cuchillo de pelea (RE4 Remake)
+kfb701b1f61	Krauser's knee strike (RE4)	Rodillazo de Krauser (RE4)
+kd1d8b1f80d	HUNK's kick (RE4)	Patada de HUNK (RE4)
+k0af0960e67	Leon's jump kick (RE4)	Patada en salto de Leon (RE4)
+k9056d90e5e	Krauser's double kick (RE4)	Doble patada de Krauser (RE4)
+k35d6501307	Knife Finisher from behind (RE4 Remake)	Finisher con cuchillo por la espalda (RE4 Remake)
+kaac5a4d369	Knife Finisher from behind, kneeling enemy (RE4 Remake)	Finisher con cuchillo por la espalda, enemigo de rodillas (RE4 Remake)
+k9154cafb76	Knife Finisher from the front (RE4 Remake)	Finisher con cuchillo de frente (RE4 Remake)
+k687e30ec4c	Knife Finisher from the front, kneeling enemy (RE4 Remake)	Finisher con cuchillo de frente, enemigo de rodillas (RE4 Remake)
+k86b0ca23d6	Finishers: only with a knife (RE4 Remake)	Finishers: solo con un cuchillo (RE4 Remake)
+kafb79e56c7	Ground: only with a knife (RE4 Remake)	Ground: solo con un cuchillo (RE4 Remake)
+kcaf959ad61	Knife Ground, enemy on its back, from its head (RE4 Remake)	Ground con cuchillo, enemigo boca arriba, desde su cabeza (RE4 Remake)
+kbe52f047a3	Knife Ground, enemy on its back, from its feet (RE4 Remake)	Ground con cuchillo, enemigo boca arriba, desde sus pies (RE4 Remake)
+k26aff0389f	Knife Ground, enemy on its back, near its head (RE4 Remake)	Ground con cuchillo, enemigo boca arriba, cerca de su cabeza (RE4 Remake)
+kf39235cad0	Knife Ground, enemy on its back, near its hips (RE4 Remake)	Ground con cuchillo, enemigo boca arriba, cerca de su cadera (RE4 Remake)
+k4897e03608	Knife Ground, enemy face down, from its head (RE4 Remake)	Ground con cuchillo, enemigo boca abajo, desde su cabeza (RE4 Remake)
+k4c591d7bdb	Knife Ground, enemy face down, from its feet (RE4 Remake)	Ground con cuchillo, enemigo boca abajo, desde sus pies (RE4 Remake)
+k45882be0ce	Knife Ground, enemy face down, near its head (RE4 Remake)	Ground con cuchillo, enemigo boca abajo, cerca de su cabeza (RE4 Remake)
+k45125a8663	Knife Ground, enemy face down, near its hips (RE4 Remake)	Ground con cuchillo, enemigo boca abajo, cerca de su cadera (RE4 Remake)
+k72641a91c9	Krauser	Krauser
+k1eb1df20f0	The Ground (finishing off an enemy on the ground) is refused without a knife in hand or in the sheath's current place. With a knife, it is RE4 Remake's knife Ground on a Majini (the sheath's knife drawn for it), chosen by whether the enemy lies face down or on its back and by where the player stands (from its feet, its hips, its head). Unticked: the knife Ground plays with a knife in hand (or aiming with the sheath's knife), otherwise the normal Ground.	El Ground (rematar a un enemigo en el suelo) se rechaza sin cuchillo en la mano ni en el espacio actual de la funda. Con un cuchillo, es el Ground con cuchillo de RE4 Remake sobre un Majini (se saca el cuchillo de la funda para él), elegido según si el enemigo está boca abajo o boca arriba y según dónde está el jugador (desde sus pies, su cadera, su cabeza). Desmarcada: el Ground con cuchillo se juega con un cuchillo en la mano (o apuntando con el cuchillo de la funda), si no, el Ground normal.
+kbf2a29aa09	The Finishers (from the front and from behind) are refused without a knife in hand or in the sheath's current place. With a knife, they are RE4 Remake's knife Finishers on a Majini (the sheath's knife drawn for them): standing or kneeling depending on the enemy. Unticked: the knife Finishers play with a knife in hand (or aiming with the sheath's knife), otherwise the normal Finishers.	Los Finishers (de frente y por la espalda) se rechazan sin cuchillo en la mano ni en el espacio actual de la funda. Con un cuchillo, son los Finishers con cuchillo de RE4 Remake sobre un Majini (se saca el cuchillo de la funda para ellos): de pie o de rodillas según el enemigo. Desmarcada: los Finishers con cuchillo se juegan con un cuchillo en la mano (o apuntando con el cuchillo de la funda), si no, los Finishers normales.
+kc6f69ec5cb	Free melee Krauser	Cuerpo a cuerpo libre Krauser
+ke724acdc28	Leon's forward roll A (RE4)	Voltereta hacia delante de Leon A (RE4)
+k7479a6f291	Leon's forward roll B (RE4)	Voltereta hacia delante de Leon B (RE4)
+k20da02bc20	Test setting, removed once the choice is made. With "Round in the chamber (+1)": the Resident Evil 8 reload (third person) Chris plays with the SIG 556 when rounds are left: the WCX's or the SYG-12's. The VZ61 takes the V61's, the AK-74 the Dragoon's.	Ajuste de prueba, se quitará una vez hecha la elección. Con «Bala en la recámara (+1)»: la recarga de Resident Evil 8 (tercera persona) que hace Chris con el SIG 556 cuando quedan balas: la del WCX o la del SYG-12. El VZ61 usa la del V61, el AK-74 la del Dragoon.
+k660c347de6	SYG-12 (RE8)	SYG-12 (RE8)
+k32a09d4d39	His moves from Resident Evil 4's Mercenaries, played by Chris.	Sus movimientos de los Mercenarios de Resident Evil 4, hechos por Chris.
+k4b7f2af8d9	Test: SIG 556 tactical reload	Prueba: recarga táctica del SIG 556
+k2b71cff479	Chris's knife quick shot (RE6)	Disparo rápido con cuchillo de Chris (RE6)
+kfd95f42f13	Chris's backward knife quick shot (RE6)	Disparo rápido con cuchillo de Chris hacia atrás (RE6)
+k8896912c47	WCX (RE8)	WCX (RE8)

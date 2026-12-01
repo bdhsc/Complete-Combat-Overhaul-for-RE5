@@ -1,0 +1,151 @@
+# 2026-11-12 (2): the options added since the v1.0 export.
+kfd8b36ad5b	Aiming while standing, Chris crouches (the start of RE6's low dodge) and keeps the lowest pose while you aim; press again, or release the aim, for him to stand up. RE6's on-the-spot dodge keeps its own key and always gets up.	Apuntando de pie, Chris se agacha (el inicio de la esquiva baja de RE6) y mantiene la pose más baja mientras apuntes; pulsa otra vez, o suelta el apuntado, para que se levante. La esquiva en el sitio de RE6 conserva su propia tecla y siempre se levanta.
+k321e0af460	Stamina: RE6 exhaustion pose	Resistencia: pose de agotamiento de RE6
+kef1f264141	Dodge (on the spot / roll): ignored while aiming	Esquiva (en el sitio / voltereta): ignorada al apuntar
+kcc965dd160	Excella RE5 Arm Back	Excella RE5 Arm Back
+k7fae0592dd	Excella RE5 Arm Front	Excella RE5 Arm Front
+k32482459d9	Excella RE5 Duo move (TAG HOOK, Reunion)	Excella RE5 Golpe dúo (TAG HOOK, Reunion)
+k02d23b96ee	Excella RE5 Finisher Back	Excella RE5 Finisher Back
+k846991bc5c	Excella RE5 Finisher Front	Excella RE5 Finisher Front
+kfd0bc72fbf	Excella RE5 Ground	Excella RE5 Ground
+k1cc600568d	Excella RE5 Head Flash	Excella RE5 Head Flash
+kfefbb4cbb0	Excella RE5 Help	Excella RE5 Help
+k73a5bcaefb	Excella RE5 Leg Back	Excella RE5 Leg Back
+k558a86949f	Excella RE5 Leg Front	Excella RE5 Leg Front
+kc0498523fd	Execution against a wall (RE6)	Ejecución contra una pared (RE6)
+k8729b7ae1d	Execution against a barrier, from the side (RE6)	Ejecución contra una barrera, de lado (RE6)
+k3b07c331e5	Execution against a table or a barrier, from the front (RE6)	Ejecución contra una mesa o una barrera, de frente (RE6)
+k10712b210e	Execution from below, enemy facing away (RE6)	Ejecución desde abajo, enemigo de espaldas (RE6)
+ke3027ae194	Execution from below, enemy facing (RE6)	Ejecución desde abajo, enemigo de frente (RE6)
+k853cb94390	Execution from above, enemy facing away (RE6)	Ejecución desde arriba, enemigo de espaldas (RE6)
+k6f34f57220	Execution from above, enemy facing (RE6)	Ejecución desde arriba, enemigo de frente (RE6)
+k44cf83f791	Environmental executions (RE6): walls, tables and barriers	Ejecuciones contra el entorno (RE6): paredes, mesas y barreras
+k59201352f4	Executions from a height (RE6): from above and from below	Ejecuciones desde una altura (RE6): desde arriba y desde abajo
+k5f61f826fd	Helena's Finisher Front (RE6)	Finisher Front de Helena (RE6)
+kc0b2d84583	Chris's Finisher Front (RE6)	Finisher Front de Chris (RE6)
+k2c0ed2b2ed	Jake's Finisher Front (RE6)	Finisher Front de Jake (RE6)
+ka3c1d0acee	Leon's Finisher Front (RE6)	Finisher Front de Leon (RE6)
+kdc9e961db6	Piers's Finisher Front (RE6)	Finisher Front de Piers (RE6)
+k768907ff8a	The game's Finisher Front	Finisher Front del juego
+kb031ca8e09	Barry's RE6 finisher	Finisher RE6 de Barry
+kc892738bd2	Chris's RE6 finisher	Finisher RE6 de Chris
+k4ea95dc1ba	Excella's RE6 finisher	Finisher RE6 de Excella
+ka01b344362	Jill's RE6 finisher	Finisher RE6 de Jill
+k5c0ba8a59c	Josh's RE6 finisher	Finisher RE6 de Josh
+k56c5fff384	Rebecca's RE6 finisher	Finisher RE6 de Rebecca
+k579309e867	Sheva's RE6 finisher	Finisher RE6 de Sheva
+kefeed0d7b8	Wesker's RE6 finisher	Finisher RE6 de Wesker
+kd881389275	Ada's finisher (RE6)	Finisher de Ada (RE6)
+k11e0aa7d8a	Helena's finisher (RE6)	Finisher de Helena (RE6)
+kf637414ece	Chris's finisher (RE6)	Finisher de Chris (RE6)
+k0a98d66718	Jake's finisher (RE6)	Finisher de Jake (RE6)
+k79823725a0	Leon's finisher (RE6)	Finisher de Leon (RE6)
+kc22bf84690	Piers's finisher (RE6)	Finisher de Piers (RE6)
+k6de5435bb3	Sherry's finisher (RE6)	Finisher de Sherry (RE6)
+k69dc7e02fb	The agent's finisher (RE6)	Finisher del agente (RE6)
+k4d2a457b10	Jake's strike (RE6)	Golpe de Jake (RE6)
+kb20d60bc4e	Knee + Arm (Arm Front from the front, Arm Back from behind)	Rodilla + Arm (Arm Front de frente, Arm Back de espaldas)
+k2f23587f48	Knee + Finisher	Rodilla + Finisher
+kda564415ef	Knee + Leg (Leg Front from the front, Leg Back from behind)	Rodilla + Leg (Leg Front de frente, Leg Back de espaldas)
+k6aac2f5d6d	Knee + Leg Front (from the front and from behind)	Rodilla + Leg Front (de frente y de espaldas)
+k2f444dc223	Knee + head flash (Arm Back from behind)	Rodilla + head flash (Arm Back de espaldas)
+k92ccf2c175	Slide (RE6): reaction of an already stunned Majini	Deslizamiento (RE6): reacción de un Majini ya aturdido
+k0cf07cb7eb	Slide (RE6): reaction of a normal Majini	Deslizamiento (RE6): reacción de un Majini normal
+kdbdc2daf7e	Knife Ground (RE6)	Ground con cuchillo (RE6)
+k793ae91ac3	Ground with a two-handed weapon (RE6)	Ground con un arma a dos manos (RE6)
+k2873d875ee	Jake's Ground (RE6)	Ground de Jake (RE6)
+k634df25084	Leon's Ground (RE6)	Ground de Leon (RE6)
+k4e12d0a6e1	RE6 Ground with a two-handed weapon or the knife	Ground de RE6 con un arma a dos manos o el cuchillo
+k17b1d20d61	Ada's Head Flash (RE6)	Head Flash de Ada (RE6)
+ka2a0aacce4	Helena's Head Flash (RE6)	Head Flash de Helena (RE6)
+k709fb54b71	Chris's Head Flash (RE6)	Head Flash de Chris (RE6)
+kb4c40bfee3	Jake's Head Flash (RE6)	Head Flash de Jake (RE6)
+k89c846de52	Leon's Head Flash (RE6)	Head Flash de Leon (RE6)
+k014d181b2f	Piers's Head Flash (RE6)	Head Flash de Piers (RE6)
+k0a7b4cf0ba	Sherry's Head Flash (RE6)	Head Flash de Sherry (RE6)
+ke6c107fe1c	Heal player 1	Curar al jugador 1
+kb48a2ee28e	Helena: 1st blow of her combo (RE6)	Helena: 1.er golpe de su serie (RE6)
+kfa38d23d45	Helena: 2nd blow of her combo (RE6)	Helena: 2.º golpe de su serie (RE6)
+k515b700f10	Helena RE6 Arm Front	Helena RE6 Arm Front
+k80c009158d	Helena RE6 Finisher Front	Helena RE6 Finisher Front
+k32546fd4d0	Helena RE6 Head Flash	Helena RE6 Head Flash
+kb9b3b3d507	Helena RE6 Leg Back	Helena RE6 Leg Back
+k31a36f2495	Jake's Help (RE6)	Help de Jake (RE6)
+k992a5a0f86	Out of aim, a handgun in hand: the upper body takes RE6's low pose (weapon held down, like Leon), the legs stay the game's (standing, walking, running; not sprinting). The file comes from tools/import_re6_motions.py.	Sin apuntar, con una pistola en la mano: la parte superior del cuerpo adopta la pose baja de RE6 (arma hacia abajo, como Leon), las piernas siguen siendo las del juego (parado, andando, corriendo; no en sprint). El archivo viene de tools/import_re6_motions.py.
+kf266d39532	Jake: 1st blow of his combo (RE6)	Jake: 1.er golpe de su serie (RE6)
+kfc5fdc1b34	Jake: 2nd blow of his combo (RE6)	Jake: 2.º golpe de su serie (RE6)
+k6d7a74a29f	Jake RE6 Arm Front	Jake RE6 Arm Front
+k191c7f3756	Jake RE6 Sweep	Jake RE6 Barrido
+k54f40c1b9d	Jake RE6 Kick	Jake RE6 Patada
+kb8a96a8527	Jake RE6 Clearing kick	Jake RE6 Patada despejada
+k37d79a27b5	Jake RE6 Right hook	Jake RE6 Gancho derecho
+k6b2482eba9	Jake RE6 Left hook	Jake RE6 Gancho izquierdo
+k71d59d6290	Jake RE6 Last strike	Jake RE6 Último golpe
+k874bf485d3	Jake RE6 Finisher Front	Jake RE6 Finisher Front
+k81794404a5	Jake RE6 Strike	Jake RE6 Golpe
+k16ba1385aa	Jake RE6 Ground	Jake RE6 Ground
+k7dcf2762a5	Jake RE6 Head Flash	Jake RE6 Head Flash
+k5175518622	Jake RE6 Help	Jake RE6 Help
+k47208146d6	Jake RE6 Leg Back	Jake RE6 Leg Back
+k343569ce9e	Jake RE6 Leg Front	Jake RE6 Leg Front
+k72088b1748	Jill RE5 Arm Back	Jill RE5 Arm Back
+kf16ca77b0a	Jill RE5 Arm Front	Jill RE5 Arm Front
+kbe394b2a76	Jill RE5 Sweep	Jill RE5 Barrido
+kbabaecc979	Jill RE5 Kick	Jill RE5 Patada
+k0b32293f15	Jill RE5 Finisher Back	Jill RE5 Finisher Back
+k883dd69adb	Jill RE5 Finisher Front	Jill RE5 Finisher Front
+kb661fc6023	Jill RE5 Back flip	Jill RE5 Salto mortal atrás
+k4fe6325472	Jill RE5 Slide	Jill RE5 Deslizamiento
+k1d5c482668	Jill RE5 Ground	Jill RE5 Ground
+k17b0237006	Jill RE5 Head Flash	Jill RE5 Head Flash
+kbc6c008dcf	Jill RE5 Help	Jill RE5 Help
+ka672544351	Jill RE5 Leg Back	Jill RE5 Leg Back
+kc3d1d4ddf9	Jill RE5 Leg Front	Jill RE5 Leg Front
+kb12171d9a7	Jill RE5 Throw (2nd phase)	Jill RE5 Proyección (2.ª fase)
+kd633d9444e	Jill RE5 Round-off	Jill RE5 Rondada
+kcd141446d5	Jill RE5 Cartwheel 1	Jill RE5 Rueda 1
+k9a2727e368	Jill RE5 Cartwheel 2	Jill RE5 Rueda 2
+k51b6f9c44d	Jill RE5 Somersault (kick)	Jill RE5 Salto mortal (patada)
+k358c32cdfa	Josh RE5 Arm Back	Josh RE5 Arm Back
+keb1cc765bf	Josh RE5 Arm Front	Josh RE5 Arm Front
+k803c886b40	Josh RE5 Duo move (TAG STRAIGHT, Reunion)	Josh RE5 Golpe dúo (TAG STRAIGHT, Reunion)
+ka734c27c43	Josh RE5 Finisher Back	Josh RE5 Finisher Back
+k034f624425	Josh RE5 Finisher Front	Josh RE5 Finisher Front
+ka311059d89	Josh RE5 Ground	Josh RE5 Ground
+k16932c3e12	Josh RE5 Head Flash	Josh RE5 Head Flash
+k8544521e76	Josh RE5 Help	Josh RE5 Help
+k1364d2da59	Josh RE5 Leg Back	Josh RE5 Leg Back
+k9b769d4cb9	Josh RE5 Leg Front	Josh RE5 Leg Front
+k7c4fb46f76	Ledge probe log (research)	Registro de la sonda de bordes (investigación)
+k3b278c2b2e	The frame of Chris's animation where the elbow hits: the chosen recoil or flinch replaces the Majini's fall at that moment.	El fotograma de la animación de Chris en el que golpea el codazo: el retroceso o el sobresalto elegido sustituye a la caída del Majini en ese momento.
+kad6ab7f17d	The slide does small damage (like an Arm Front). An already stunned Majini (quick shot, a shot that makes it stagger, a combo with an Arm Front...) it hits takes this reaction, with this melee prompt.	El deslizamiento hace poco daño (como un Arm Front). Un Majini ya aturdido (disparo rápido, un disparo que lo hace tambalearse, un combo con un Arm Front...) al que golpea adopta esta reacción, con este prompt de cuerpo a cuerpo.
+k5600068983	The slide does small damage (like an Arm Front). A Majini that is not stunned takes this reaction, with this melee prompt.	El deslizamiento hace poco daño (como un Arm Front). Un Majini que no está aturdido adopta esta reacción, con este prompt de cuerpo a cuerpo.
+kc23ffcf19e	The attack key while moving back (back direction held): this backwards elbow.	La tecla de ataque retrocediendo (dirección atrás mantenida): este codazo hacia atrás.
+k254df21235	The attack key without aiming, an enemy nearby: 1st blow (it flinches, no prompt), press again: 2nd blow, stronger, which opens the chosen prompt (RE6 (common)); on an already stunned enemy, a finisher. Moving back: the back elbow; sprinting: the sprint attack; without stamina: a blow without prompt; with a two-handed weapon: its blows; a crate in front instead of an enemy: break it. With no enemy nearby, the key keeps its other uses (quick shot, firing without aiming...). None: the RE6 melee is off for Barry.	La tecla de ataque sin apuntar, con un enemigo cerca: 1.er golpe (se sobresalta, sin prompt), pulsar otra vez: 2.º golpe, más fuerte, que abre el prompt elegido (RE6 (común)); sobre un enemigo ya aturdido, un finisher. Retrocediendo: el codazo hacia atrás; en sprint: el ataque en sprint; sin resistencia: un golpe sin prompt; con un arma a dos manos: sus golpes; una caja delante en lugar de un enemigo: romperla. Sin enemigo cerca, la tecla conserva sus otros usos (disparo rápido, disparo sin apuntar...). Ninguno: el cuerpo a cuerpo RE6 está desactivado para Barry.
+k42c0f0666a	The attack key without aiming, an enemy nearby: 1st blow (it flinches, no prompt), press again: 2nd blow, stronger, which opens the chosen prompt (RE6 (common)); on an already stunned enemy, a finisher. Moving back: the back elbow; sprinting: the sprint attack; without stamina: a blow without prompt; with a two-handed weapon: its blows; a crate in front instead of an enemy: break it. With no enemy nearby, the key keeps its other uses (quick shot, firing without aiming...). None: the RE6 melee is off for Chris.	La tecla de ataque sin apuntar, con un enemigo cerca: 1.er golpe (se sobresalta, sin prompt), pulsar otra vez: 2.º golpe, más fuerte, que abre el prompt elegido (RE6 (común)); sobre un enemigo ya aturdido, un finisher. Retrocediendo: el codazo hacia atrás; en sprint: el ataque en sprint; sin resistencia: un golpe sin prompt; con un arma a dos manos: sus golpes; una caja delante en lugar de un enemigo: romperla. Sin enemigo cerca, la tecla conserva sus otros usos (disparo rápido, disparo sin apuntar...). Ninguno: el cuerpo a cuerpo RE6 está desactivado para Chris.
+kbf1b684335	The attack key without aiming, an enemy nearby: 1st blow (it flinches, no prompt), press again: 2nd blow, stronger, which opens the chosen prompt (RE6 (common)); on an already stunned enemy, a finisher. Moving back: the back elbow; sprinting: the sprint attack; without stamina: a blow without prompt; with a two-handed weapon: its blows; a crate in front instead of an enemy: break it. With no enemy nearby, the key keeps its other uses (quick shot, firing without aiming...). None: the RE6 melee is off for Excella.	La tecla de ataque sin apuntar, con un enemigo cerca: 1.er golpe (se sobresalta, sin prompt), pulsar otra vez: 2.º golpe, más fuerte, que abre el prompt elegido (RE6 (común)); sobre un enemigo ya aturdido, un finisher. Retrocediendo: el codazo hacia atrás; en sprint: el ataque en sprint; sin resistencia: un golpe sin prompt; con un arma a dos manos: sus golpes; una caja delante en lugar de un enemigo: romperla. Sin enemigo cerca, la tecla conserva sus otros usos (disparo rápido, disparo sin apuntar...). Ninguno: el cuerpo a cuerpo RE6 está desactivado para Excella.
+k0d1e96443c	The attack key without aiming, an enemy nearby: 1st blow (it flinches, no prompt), press again: 2nd blow, stronger, which opens the chosen prompt (RE6 (common)); on an already stunned enemy, a finisher. Moving back: the back elbow; sprinting: the sprint attack; without stamina: a blow without prompt; with a two-handed weapon: its blows; a crate in front instead of an enemy: break it. With no enemy nearby, the key keeps its other uses (quick shot, firing without aiming...). None: the RE6 melee is off for Jill.	La tecla de ataque sin apuntar, con un enemigo cerca: 1.er golpe (se sobresalta, sin prompt), pulsar otra vez: 2.º golpe, más fuerte, que abre el prompt elegido (RE6 (común)); sobre un enemigo ya aturdido, un finisher. Retrocediendo: el codazo hacia atrás; en sprint: el ataque en sprint; sin resistencia: un golpe sin prompt; con un arma a dos manos: sus golpes; una caja delante en lugar de un enemigo: romperla. Sin enemigo cerca, la tecla conserva sus otros usos (disparo rápido, disparo sin apuntar...). Ninguno: el cuerpo a cuerpo RE6 está desactivado para Jill.
+kdf00d90320	The attack key without aiming, an enemy nearby: 1st blow (it flinches, no prompt), press again: 2nd blow, stronger, which opens the chosen prompt (RE6 (common)); on an already stunned enemy, a finisher. Moving back: the back elbow; sprinting: the sprint attack; without stamina: a blow without prompt; with a two-handed weapon: its blows; a crate in front instead of an enemy: break it. With no enemy nearby, the key keeps its other uses (quick shot, firing without aiming...). None: the RE6 melee is off for Josh.	La tecla de ataque sin apuntar, con un enemigo cerca: 1.er golpe (se sobresalta, sin prompt), pulsar otra vez: 2.º golpe, más fuerte, que abre el prompt elegido (RE6 (común)); sobre un enemigo ya aturdido, un finisher. Retrocediendo: el codazo hacia atrás; en sprint: el ataque en sprint; sin resistencia: un golpe sin prompt; con un arma a dos manos: sus golpes; una caja delante en lugar de un enemigo: romperla. Sin enemigo cerca, la tecla conserva sus otros usos (disparo rápido, disparo sin apuntar...). Ninguno: el cuerpo a cuerpo RE6 está desactivado para Josh.
+kc11288daa3	The attack key without aiming, an enemy nearby: 1st blow (it flinches, no prompt), press again: 2nd blow, stronger, which opens the chosen prompt (RE6 (common)); on an already stunned enemy, a finisher. Moving back: the back elbow; sprinting: the sprint attack; without stamina: a blow without prompt; with a two-handed weapon: its blows; a crate in front instead of an enemy: break it. With no enemy nearby, the key keeps its other uses (quick shot, firing without aiming...). None: the RE6 melee is off for Rebecca.	La tecla de ataque sin apuntar, con un enemigo cerca: 1.er golpe (se sobresalta, sin prompt), pulsar otra vez: 2.º golpe, más fuerte, que abre el prompt elegido (RE6 (común)); sobre un enemigo ya aturdido, un finisher. Retrocediendo: el codazo hacia atrás; en sprint: el ataque en sprint; sin resistencia: un golpe sin prompt; con un arma a dos manos: sus golpes; una caja delante en lugar de un enemigo: romperla. Sin enemigo cerca, la tecla conserva sus otros usos (disparo rápido, disparo sin apuntar...). Ninguno: el cuerpo a cuerpo RE6 está desactivado para Rebecca.
+k2d3b333361	The attack key without aiming, an enemy nearby: 1st blow (it flinches, no prompt), press again: 2nd blow, stronger, which opens the chosen prompt (RE6 (common)); on an already stunned enemy, a finisher. Moving back: the back elbow; sprinting: the sprint attack; without stamina: a blow without prompt; with a two-handed weapon: its blows; a crate in front instead of an enemy: break it. With no enemy nearby, the key keeps its other uses (quick shot, firing without aiming...). None: the RE6 melee is off for Sheva.	La tecla de ataque sin apuntar, con un enemigo cerca: 1.er golpe (se sobresalta, sin prompt), pulsar otra vez: 2.º golpe, más fuerte, que abre el prompt elegido (RE6 (común)); sobre un enemigo ya aturdido, un finisher. Retrocediendo: el codazo hacia atrás; en sprint: el ataque en sprint; sin resistencia: un golpe sin prompt; con un arma a dos manos: sus golpes; una caja delante en lugar de un enemigo: romperla. Sin enemigo cerca, la tecla conserva sus otros usos (disparo rápido, disparo sin apuntar...). Ninguno: el cuerpo a cuerpo RE6 está desactivado para Sheva.
+kaafc046ad3	The attack key without aiming, an enemy nearby: 1st blow (it flinches, no prompt), press again: 2nd blow, stronger, which opens the chosen prompt (RE6 (common)); on an already stunned enemy, a finisher. Moving back: the back elbow; sprinting: the sprint attack; without stamina: a blow without prompt; with a two-handed weapon: its blows; a crate in front instead of an enemy: break it. With no enemy nearby, the key keeps its other uses (quick shot, firing without aiming...). None: the RE6 melee is off for Wesker.	La tecla de ataque sin apuntar, con un enemigo cerca: 1.er golpe (se sobresalta, sin prompt), pulsar otra vez: 2.º golpe, más fuerte, que abre el prompt elegido (RE6 (común)); sobre un enemigo ya aturdido, un finisher. Retrocediendo: el codazo hacia atrás; en sprint: el ataque en sprint; sin resistencia: un golpe sin prompt; con un arma a dos manos: sus golpes; una caja delante en lugar de un enemigo: romperla. Sin enemigo cerca, la tecla conserva sus otros usos (disparo rápido, disparo sin apuntar...). Ninguno: el cuerpo a cuerpo RE6 está desactivado para Wesker.
+k83566e932b	The attack key on an already stunned Majini (the 2nd blow, a slide, a quick shot, a shot that makes it stagger...): this finisher. "The combo's own": the finisher of the RE6 character whose combo Barry has.	La tecla de ataque sobre un Majini ya aturdido (el 2.º golpe, un deslizamiento, un disparo rápido, un disparo que lo hace tambalearse...): este finisher. «El del combo»: el finisher del personaje de RE6 cuyo combo tiene Barry.
+k496ff1dc9b	The attack key on an already stunned Majini (the 2nd blow, a slide, a quick shot, a shot that makes it stagger...): this finisher. "The combo's own": the finisher of the RE6 character whose combo Chris has.	La tecla de ataque sobre un Majini ya aturdido (el 2.º golpe, un deslizamiento, un disparo rápido, un disparo que lo hace tambalearse...): este finisher. «El del combo»: el finisher del personaje de RE6 cuyo combo tiene Chris.
+k65ee86ebb6	The attack key on an already stunned Majini (the 2nd blow, a slide, a quick shot, a shot that makes it stagger...): this finisher. "The combo's own": the finisher of the RE6 character whose combo Excella has.	La tecla de ataque sobre un Majini ya aturdido (el 2.º golpe, un deslizamiento, un disparo rápido, un disparo que lo hace tambalearse...): este finisher. «El del combo»: el finisher del personaje de RE6 cuyo combo tiene Excella.
+k97bd462356	The attack key on an already stunned Majini (the 2nd blow, a slide, a quick shot, a shot that makes it stagger...): this finisher. "The combo's own": the finisher of the RE6 character whose combo Jill has.	La tecla de ataque sobre un Majini ya aturdido (el 2.º golpe, un deslizamiento, un disparo rápido, un disparo que lo hace tambalearse...): este finisher. «El del combo»: el finisher del personaje de RE6 cuyo combo tiene Jill.
+k03a79b7195	The attack key on an already stunned Majini (the 2nd blow, a slide, a quick shot, a shot that makes it stagger...): this finisher. "The combo's own": the finisher of the RE6 character whose combo Josh has.	La tecla de ataque sobre un Majini ya aturdido (el 2.º golpe, un deslizamiento, un disparo rápido, un disparo que lo hace tambalearse...): este finisher. «El del combo»: el finisher del personaje de RE6 cuyo combo tiene Josh.
+kca22892589	The attack key on an already stunned Majini (the 2nd blow, a slide, a quick shot, a shot that makes it stagger...): this finisher. "The combo's own": the finisher of the RE6 character whose combo Rebecca has.	La tecla de ataque sobre un Majini ya aturdido (el 2.º golpe, un deslizamiento, un disparo rápido, un disparo que lo hace tambalearse...): este finisher. «El del combo»: el finisher del personaje de RE6 cuyo combo tiene Rebecca.
+k9ea92c5774	The attack key on an already stunned Majini (the 2nd blow, a slide, a quick shot, a shot that makes it stagger...): this finisher. "The combo's own": the finisher of the RE6 character whose combo Sheva has.	La tecla de ataque sobre un Majini ya aturdido (el 2.º golpe, un deslizamiento, un disparo rápido, un disparo que lo hace tambalearse...): este finisher. «El del combo»: el finisher del personaje de RE6 cuyo combo tiene Sheva.
+k14dabd0e03	The attack key on an already stunned Majini (the 2nd blow, a slide, a quick shot, a shot that makes it stagger...): this finisher. "The combo's own": the finisher of the RE6 character whose combo Wesker has.	La tecla de ataque sobre un Majini ya aturdido (el 2.º golpe, un deslizamiento, un disparo rápido, un disparo que lo hace tambalearse...): este finisher. «El del combo»: el finisher del personaje de RE6 cuyo combo tiene Wesker.
+kc0e235f0a0	The fire key starts the melee prompts, as in RE6. On a pad they show the fire button and the game accepts them with it (no longer with the action button); on the keyboard they show the fire key (left click) and it starts them. Firing without aiming and the RE6 quick shot do not go off while a melee prompt is shown. While aiming too (weapon or knife), the prompt comes before the shot: the fire key starts it, without firing or stabbing.	La tecla de disparo lanza los prompts de cuerpo a cuerpo, como en RE6. Con el mando muestran el botón de disparo y el juego los acepta con él (ya no con el botón de acción); con el teclado muestran la tecla de disparo (clic izquierdo) y esta los lanza. El disparo sin apuntar y el disparo rápido RE6 no salen mientras se muestra un prompt de cuerpo a cuerpo. Apuntando también (arma o cuchillo), el prompt va antes que el disparo: la tecla de disparo lo lanza, sin disparar ni dar una cuchillada.
+k8f4bae585d	The Ground (the blow on a downed enemy) of every character becomes Resident Evil 6's with a two-handed weapon when player 1 holds one, and the knife one when he holds the knife. Otherwise, the game's Ground.	El Ground (el golpe sobre un enemigo en el suelo) de todos los personajes pasa a ser el de Resident Evil 6 con un arma a dos manos cuando el jugador 1 sostiene una, y el de cuchillo cuando sostiene el cuchillo. Si no, el Ground del juego.
+k5600e63759	Resident Evil 6's counter against leaping enemies (with a two-handed weapon: its variant), played at once towards the nearest enemy (3 m). It is also what Jill's and Josh's throws become (in free melee, in a swap or as a parry riposte) on dogs, lickers and spider or flying parasites. Chris is invincible during the whole move.	El contraataque de Resident Evil 6 contra los enemigos que saltan (con un arma a dos manos: su variante), ejecutado al instante hacia el enemigo más cercano (3 m). También es en lo que se convierten la proyección de Jill y la de Josh (en cuerpo a cuerpo libre, en intercambio o como réplica de bloqueo) contra perros, lickers y parásitos araña o voladores. Chris es invencible durante todo el movimiento.
+k58b2705537	The "Dodge (on the spot / roll)" shortcut does nothing while aiming (weapon or knife): its key can then serve an option that only works while aiming, like "Crouch while aiming (frozen pose)". While aiming, the dodges stay on "Dodge while aiming".	El atajo «Esquiva (en el sitio / voltereta)» no hace nada mientras se apunta (arma o cuchillo): su tecla puede servir entonces para una opción que solo funciona apuntando, como «Agacharse apuntando (pose fija)». Apuntando, las esquivas siguen en «Esquiva apuntando».
+k8d49d385cb	Ada's Leg Back (RE6)	Leg Back de Ada (RE6)
+k72948eb8ec	Helena's Leg Back (RE6)	Leg Back de Helena (RE6)
+k6acef58836	Chris's Leg Back (RE6)	Leg Back de Chris (RE6)
+k663704dd7d	Jake's Leg Back (RE6)	Leg Back de Jake (RE6)
+k95117ca746	Leon's Leg Back (RE6)	Leg Back de Leon (RE6)
+k6bc6da3d8e	Piers's Leg Back (RE6)	Leg Back de Piers (RE6)
+k1d373487f7	Sherry's Leg Back (RE6)	Leg Back de Sherry (RE6)
+k44f73d38a9	Jake's Leg Front (RE6)	Leg Front de Jake (RE6)

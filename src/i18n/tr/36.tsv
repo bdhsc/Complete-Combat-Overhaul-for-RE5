@@ -1,0 +1,55 @@
+# 2026-11-25: table-held texts (knife page sections, free melee reactions, Ndesu keys), toasts and option errors that stayed French.
+k97c89a4d66	Action	Acción
+kff3e09cb8f	Partner action	Acción de compañero
+kfb7db58ab1	Activation refused (see trainer.log)	Activación rechazada (ver trainer.log)
+kc1234c4cef	Cannot spawn: the game's hook is missing	No se puede generar: falta el gancho del juego
+kb7e2c3284d	Applied as soon as possible	Se aplicará en cuanto sea posible
+ka507bd392d	Attacks and stagger	Ataques y tambaleo
+k5d5e88ce8f	This item is not in the inventory	Este objeto no está en el inventario
+k0c33847743	Switch weapons before removing the one you are holding	Cambia de arma antes de quitar la que llevas en la mano
+k53a3c9701f	Pick an item first	Elige primero un objeto
+k465714771a	Pick an item to give first	Elige primero un objeto para dar
+k2188039020	Classes exported: 	Clases exportadas:
+kf7876b5ab6	Inventory copies not found: item not given	No se encuentran las copias del inventario: objeto no entregado
+kd82b56cad9	Run	Correr
+k57e8afaf50	Main knife broken (player 1)	Cuchillo principal roto (jugador 1)
+k842329112f	Main knife broken (player 2)	Cuchillo principal roto (jugador 2)
+k83e03c6fdb	Quick knife and aiming	Cuchillo rápido y apuntado
+k0c1ae2dac3	Durability	Durabilidad
+kf6b3ec16db	Already dying	Ya está agonizando
+ka11698201b	Unavailable right now	No disponible por ahora
+k126a7cdbc9	Checkpoint inventory full: free a slot	Inventario del punto de control lleno: libera una casilla
+k20b39b3b2d	Inventory full: free a slot	Inventario lleno: libera una casilla
+k57362fad46	Climbing the Ndesu: caught and thrown (RE4)	Subirse al Ndesu: atrapado y lanzado (RE4)
+k69c4cdd9b1	Climbing the Ndesu: knife slash	Subirse al Ndesu: cuchillada
+k983f51fa2a	Climbing the Ndesu: knife slash (B)	Subirse al Ndesu: cuchillada (B)
+ka1a663b80b	Climbing the Ndesu: knife slash (C)	Subirse al Ndesu: cuchillada (C)
+kc4c70c8278	Climbing the Ndesu: from behind	Subirse al Ndesu: por detrás
+k1c85603722	Climbing the Ndesu: from the front	Subirse al Ndesu: de frente
+kf7eff7d93b	Climbing the Ndesu: climbing down	Subirse al Ndesu: bajada
+k1dbbad1416	Climbing the Ndesu: from its right	Subirse al Ndesu: por su derecha
+k752556e910	Climbing the Ndesu: from its left	Subirse al Ndesu: por su izquierda
+k3f35a564a4	Climbing the Ndesu: on its back	Subirse al Ndesu: sobre su espalda
+k5a1cb7c2ff	Ndesu: 	Ndesu:
+k2471c76f10	Item added to the checkpoint: Pause > Restart to receive it	Objeto añadido al punto de control: Pausa > Reiniciar para recibirlo
+kafcde597ab	Thrown (Chris's punch)	Proyección (puñetazo de Chris)
+k4fe502a646	Recoil (like an Arm Front)	Retroceso (como un Arm Front)
+kda67ef3d70	Refused (see trainer.log)	Rechazado (ver trainer.log)
+k4ea8633470	Restore refused (see trainer.log)	Restauración rechazada (ver trainer.log)
+kc9c2a30005	Ndesu grab: devoured	Agarre del Ndesu: devorado
+kdb82b1ada9	Ndesu grab: knife escape	Agarre del Ndesu: liberación con cuchillo
+ka649e151e0	Ndesu grab: struggling free	Agarre del Ndesu: liberación forcejeando
+k56445d962e	Ndesu grab: held (Gigante, RE4 Remake)	Agarre del Ndesu: sujetado (Gigante, RE4 Remake)
+kad62780209	Ndesu grab: held (left hand)	Agarre del Ndesu: sujetado (mano izquierda)
+k4c31f7259e	Two-person jump (swapped roles): Sheva must be near the jump	Salto a dos (roles invertidos): Sheva debe estar cerca del salto
+ke17d2663ce	Second knife broken (player 1)	Segundo cuchillo roto (jugador 1)
+k05e6501648	Second knife broken (player 2)	Segundo cuchillo roto (jugador 2)
+k29f907dbf0	Flinch (no prompt)	Sobresalto (sin indicador)
+ka50e81d9ab	Time speed: stamina below 25 %	Velocidad del tiempo: resistencia por debajo del 25 %
+k6a1849e500	Time speed: stamina at 25 %	Velocidad del tiempo: resistencia al 25 %
+k6db0b05110	animations of 	animaciones de
+k6fb0d949c2	 not loaded in this level	 no cargadas en este nivel
+k2f09394303	unexpected back grab escape code	código inesperado de la liberación de espaldas
+ke9d99b162f	game value	valor del juego
+k426e6a7fa4	Excella's blows need her own effects: impossible on another character	los golpes de Excella necesitan sus propios efectos: imposible en otro personaje
+k64d84fd577	only applied at the next load	solo se aplica en la próxima carga
