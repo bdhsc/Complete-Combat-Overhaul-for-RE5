@@ -23,7 +23,9 @@ const Entry kStrings[] = {
 
 std::atomic<int> g_lang{ static_cast<int>(Lang::En) };
 std::mutex g_missingLock;
-std::set<std::string> g_missing;  // asked of Tr, not in the table (render thread mostly)
+// Asked of Tr, not in the table (render thread mostly). A transparent comparator: looked up as a string_view first - an emplace made a
+// std::string (a heap allocation) for every untranslated text drawn, every frame (sampled 2026-11-23 among the game thread's waits).
+std::set<std::string, std::less<>> g_missing;
 
 const std::unordered_map<std::string_view, const Entry*>& Table() {
     static const std::unordered_map<std::string_view, const Entry*> table = [] {
@@ -35,18 +37,19 @@ const std::unordered_map<std::string_view, const Entry*>& Table() {
     return table;
 }
 
-const char* Lookup(const char* french) {
+const char* Lookup(const char* french, int lang) {
     if (!french || !*french) return french;
     const auto& table = Table();
     const auto it = table.find(std::string_view(french));
     if (it == table.end()) {
         std::lock_guard<std::mutex> lock(g_missingLock);
-        if (g_missing.size() < 5000) g_missing.emplace(french);
+        if (g_missing.size() < 5000 && g_missing.find(std::string_view(french)) == g_missing.end()) g_missing.emplace(french);
         return french;
     }
-    const char* text = it->second->text[g_lang.load(std::memory_order_relaxed)];
+    const char* text = it->second->text[lang];
     return text && *text ? text : french;
 }
+const char* Lookup(const char* french) { return Lookup(french, g_lang.load(std::memory_order_relaxed)); }
 }  // namespace
 
 Lang Current() { return static_cast<Lang>(g_lang.load(std::memory_order_relaxed)); }
@@ -81,6 +84,17 @@ const char* Tr(const char* french) {
 }
 
 std::string Tr(const std::string& french) { return Tr(french.c_str()); }
+
+const char* TrIn(Lang lang, const char* french) {
+    const char* text = Lookup(french, static_cast<int>(lang));
+    return lang == Lang::Fr ? french : text;
+}
+
+std::string TrPair(const std::string& french) {
+    const size_t at = french.find(" : ");
+    if (at == std::string::npos) return Tr(french);
+    return Tr(french.substr(0, at)) + " : " + Tr(french.substr(at + 3));
+}
 
 void ExportStrings() {
     std::set<std::string> all;

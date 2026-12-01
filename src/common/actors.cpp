@@ -81,8 +81,11 @@ std::vector<uintptr_t> Enemies() {
 
 bool InGame() { return game::IsSupported() && Player(0) != 0; }
 
+// A 16-bit field (user, 2026-11-19: "after chapter 1-1's weapons cutscene, now and then, no aim walk, no crouch, no first person, the
+// diagonals broken"; read then: 01 01 92 3E - the two bytes after it belong to something else, 0 until that cutscene left a value there, and
+// read as 32 bits he was never on foot again).
 bool OnFoot(uintptr_t player) {
-    uint32_t context = 0;
+    uint16_t context = 0;
     return player && mem::Read(player + game::off::PlayerVehicleContext, context) && context == 0x101;
 }
 }

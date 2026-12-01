@@ -1,6 +1,7 @@
 #include "common/hotkeys.hpp"
 
 #include "common/actors.hpp"
+#include "common/i18n.hpp"
 
 #include <windows.h>
 #include <xinput.h>
@@ -66,61 +67,61 @@ bool IsGenericModifier(int vk) { return vk == VK_SHIFT || vk == VK_CONTROL || vk
 
 std::string KeyName(uint16_t vk) {
     if (vk >= kPadFirst && vk < kKeyCount) {
-        static const char* names[] = { "Manette croix haut", "Manette croix bas", "Manette croix gauche", "Manette croix droite",
-                                       "Manette Start", "Manette Back", "Manette L3", "Manette R3", "Manette LB",
-                                       "Manette RB", "Manette 10", "Manette 11", "Manette A", "Manette B", "Manette X",
-                                       "Manette Y", "Manette LT", "Manette RT", "Stick gauche haut", "Stick gauche bas",
-                                       "Stick gauche gauche", "Stick gauche droite", "Stick droit haut", "Stick droit bas",
-                                       "Stick droit gauche", "Stick droit droite" };
-        return names[vk - kPadFirst];
+        static const char* names[] = { N_("Manette croix haut"), N_("Manette croix bas"), N_("Manette croix gauche"), N_("Manette croix droite"),
+                                       N_("Manette Start"), N_("Manette Back"), N_("Manette L3"), N_("Manette R3"), N_("Manette LB"),
+                                       N_("Manette RB"), N_("Manette 10"), N_("Manette 11"), N_("Manette A"), N_("Manette B"), N_("Manette X"),
+                                       N_("Manette Y"), N_("Manette LT"), N_("Manette RT"), N_("Stick gauche haut"), N_("Stick gauche bas"),
+                                       N_("Stick gauche gauche"), N_("Stick gauche droite"), N_("Stick droit haut"), N_("Stick droit bas"),
+                                       N_("Stick droit gauche"), N_("Stick droit droite") };
+        return i18n::Tr(names[vk - kPadFirst]);
     }
     switch (vk) {
     case 0: return "—";
-    case VK_SHIFT: return "Maj";
-    case VK_CONTROL: return "Ctrl";
-    case VK_MENU: return "Alt";
-    case kWheelUp: return "Molette haut";
-    case kWheelDown: return "Molette bas";
-    case VK_LSHIFT: return "Maj gauche";
-    case VK_RSHIFT: return "Maj droite";
-    case VK_LCONTROL: return "Ctrl gauche";
-    case VK_RCONTROL: return "Ctrl droite";
-    case VK_LMENU: return "Alt";
-    case VK_RMENU: return "Alt Gr";
-    case VK_LBUTTON: return "Clic gauche";
-    case VK_RBUTTON: return "Clic droit";
-    case VK_MBUTTON: return "Clic molette";
-    case VK_XBUTTON1: return "Souris 4";
-    case VK_XBUTTON2: return "Souris 5";
-    case VK_INSERT: return "Inser";
-    case VK_DELETE: return "Suppr";
-    case VK_HOME: return "Origine";
-    case VK_END: return "Fin";
-    case VK_PRIOR: return "Page haut";
-    case VK_NEXT: return "Page bas";
-    case VK_UP: return "Haut";
-    case VK_DOWN: return "Bas";
-    case VK_LEFT: return "Gauche";
-    case VK_RIGHT: return "Droite";
-    case VK_SPACE: return "Espace";
-    case VK_TAB: return "Tab";
-    case VK_RETURN: return "Entrée";
-    case VK_CAPITAL: return "Verr. Maj";
-    case VK_MULTIPLY: return "Pavé *";
-    case VK_ADD: return "Pavé +";
-    case VK_SUBTRACT: return "Pavé -";
-    case VK_DECIMAL: return "Pavé .";
-    case VK_DIVIDE: return "Pavé /";
+    case VK_SHIFT: return i18n::Tr("Maj");
+    case VK_CONTROL: return i18n::Tr("Ctrl");
+    case VK_MENU: return i18n::Tr("Alt");
+    case kWheelUp: return i18n::Tr("Molette haut");
+    case kWheelDown: return i18n::Tr("Molette bas");
+    case VK_LSHIFT: return i18n::Tr("Maj gauche");
+    case VK_RSHIFT: return i18n::Tr("Maj droite");
+    case VK_LCONTROL: return i18n::Tr("Ctrl gauche");
+    case VK_RCONTROL: return i18n::Tr("Ctrl droite");
+    case VK_LMENU: return i18n::Tr("Alt");
+    case VK_RMENU: return i18n::Tr("Alt Gr");
+    case VK_LBUTTON: return i18n::Tr("Clic gauche");
+    case VK_RBUTTON: return i18n::Tr("Clic droit");
+    case VK_MBUTTON: return i18n::Tr("Clic molette");
+    case VK_XBUTTON1: return i18n::Tr("Souris 4");
+    case VK_XBUTTON2: return i18n::Tr("Souris 5");
+    case VK_INSERT: return i18n::Tr("Inser");
+    case VK_DELETE: return i18n::Tr("Suppr");
+    case VK_HOME: return i18n::Tr("Origine");
+    case VK_END: return i18n::Tr("Fin");
+    case VK_PRIOR: return i18n::Tr("Page haut");
+    case VK_NEXT: return i18n::Tr("Page bas");
+    case VK_UP: return i18n::Tr("Haut");
+    case VK_DOWN: return i18n::Tr("Bas");
+    case VK_LEFT: return i18n::Tr("Gauche");
+    case VK_RIGHT: return i18n::Tr("Droite");
+    case VK_SPACE: return i18n::Tr("Espace");
+    case VK_TAB: return i18n::Tr("Tab");
+    case VK_RETURN: return i18n::Tr("Entrée");
+    case VK_CAPITAL: return i18n::Tr("Verr. Maj");
+    case VK_MULTIPLY: return i18n::Tr("Pavé *");
+    case VK_ADD: return i18n::Tr("Pavé +");
+    case VK_SUBTRACT: return i18n::Tr("Pavé -");
+    case VK_DECIMAL: return i18n::Tr("Pavé .");
+    case VK_DIVIDE: return i18n::Tr("Pavé /");
     }
     if (vk >= VK_F1 && vk <= VK_F24) return "F" + std::to_string(vk - VK_F1 + 1);
-    if (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9) return "Pavé " + std::to_string(vk - VK_NUMPAD0);
+    if (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9) return std::string(i18n::Tr("Pavé ")) + std::to_string(vk - VK_NUMPAD0);
     if ((vk >= '0' && vk <= '9') || (vk >= 'A' && vk <= 'Z')) return std::string(1, static_cast<char>(vk));
     // Layout-aware name for punctuation keys (AZERTY etc.).
     UINT scan = MapVirtualKeyW(vk, MAPVK_VK_TO_VSC);
     char name[64]{};
     if (scan && GetKeyNameTextA(static_cast<LONG>(scan << 16), name, sizeof(name)) > 0) return name;
     char buf[16];
-    sprintf_s(buf, "Touche 0x%02X", vk);
+    sprintf_s(buf, i18n::Tr("Touche 0x%02X"), vk);
     return buf;
 }
 
@@ -197,14 +198,36 @@ void SetWheelBlocked(bool on) { g_wheelBlocked = on; }
 // Not in the game's menus: no player loaded, the wheel is the game's (user, 2026-10-27: "handy in the menus").
 bool WheelBlocked() { return g_wheelBlocked && actors::InGame(); }
 
-bool Held(uint16_t key) { return key < kKeyCount && g_now[key] && !MenuClick(key); }
+std::atomic<bool> g_otherKeyboard{ false }, g_otherPad{ false };
+thread_local int g_allDevices = 0;  // the render thread's dispatch, the game thread's player 2 reads
+void SetOtherPlayerDevices(bool keyboardMouse, bool pad) {
+    g_otherKeyboard.store(keyboardMouse, std::memory_order_relaxed);
+    g_otherPad.store(pad, std::memory_order_relaxed);
+}
+bool OtherPlayerKeyboard() { return g_otherKeyboard.load(std::memory_order_relaxed); }
+bool OtherPlayerPad() { return g_otherPad.load(std::memory_order_relaxed); }
+AllDevices::AllDevices() { ++g_allDevices; }
+AllDevices::~AllDevices() { --g_allDevices; }
+// A key of the other player's device (see SetOtherPlayerDevices).
+bool OtherPlayersKey(uint16_t key) {
+    if (g_allDevices > 0 || key >= kKeyCount) return false;
+    const bool pad = key >= kPadFirst && !IsWheel(key);
+    return pad ? g_otherPad.load(std::memory_order_relaxed) : g_otherKeyboard.load(std::memory_order_relaxed);
+}
+
+bool Held(uint16_t key) { return key < kKeyCount && g_now[key] && !MenuClick(key) && !OtherPlayersKey(key); }
+bool OnOtherPlayersDevice(const Binding& b) {
+    if (!b.IsBound() || b.key >= kKeyCount) return false;
+    return b.key >= kPadFirst && !IsWheel(b.key) ? g_otherPad.load(std::memory_order_relaxed) : g_otherKeyboard.load(std::memory_order_relaxed);
+}
 
 // The options' shortcuts are silent while the menu is open (user, 2026-10-29: digits typed into a slider's box moved
 // player 1 up / down and switched collisions off): the menu key itself is read with Pressed by the overlay.
 bool Held(const Binding& b) { return !g_menuOpen && b.IsBound() && Held(b.key) && (!b.hold || Held(b.hold)); }
 
 bool Pressed(const Binding& b) {
-    if (!b.IsBound() || g_capturing || b.key >= kKeyCount || b.hold >= kKeyCount || MenuClick(b.key)) return false;
+    if (!b.IsBound() || g_capturing || b.key >= kKeyCount || b.hold >= kKeyCount || MenuClick(b.key) || OtherPlayersKey(b.key))
+        return false;
     // Wheel notches fire every frame they happen (fast scrolling = consecutive frames).
     if (!(g_now[b.key] && (IsWheel(b.key) || !g_prev[b.key]))) return false;
     return !b.hold || g_now[b.hold];

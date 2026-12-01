@@ -40,6 +40,18 @@ void SetMenuOpen(bool open);                    // the shortcuts stay silent whi
 bool MenuOpen();
 bool Pressed(const Binding& b);                 // edge of the key this frame, its held key (if any) down
 bool Held(uint16_t key);
+// Local co-op (user, 2026-11-20: "Sheva's left click makes Chris attack - can't you make a general rule of the trainer: a player on the pad
+// gets no keyboard / mouse shortcut, and the other way round?"): a device of the other player (the keyboard and mouse while a person plays
+// player 2 on them and player 1 on a pad; the pad in the other case) reads as released to every direct read of the options (player 1's);
+// the shortcuts' dispatch by device (features.cpp) and the overlay's menu key see every device (AllDevices).
+void SetOtherPlayerDevices(bool keyboardMouse, bool pad);
+bool OtherPlayerKeyboard();  // the keyboard and mouse are the other player's now
+bool OtherPlayerPad();       // the pad is the other player's now
+bool OnOtherPlayersDevice(const Binding& b);  // its key on the other player's device (player 2's hold keys, quick_knife.cpp)
+struct AllDevices {          // within its scope every device reads as it is
+    AllDevices();
+    ~AllDevices();
+};
 bool Held(const Binding& b);                    // the key and its held key (if any) down
 
 // Mouse wheel from the input hooks (positive = forward). Blocked = the game no longer sees it (the trainer does).

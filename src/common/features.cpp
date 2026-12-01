@@ -3,8 +3,11 @@
 #include "common/tracer.hpp"
 #include "common/i18n.hpp"
 #include "common/log.hpp"
+#include "common/mem.hpp"
 #include "common/settings.hpp"
 #include "hooks/hooks.hpp"
+
+#include <imgui.h>
 
 #include <windows.h>
 #include <algorithm>
@@ -13,6 +16,7 @@
 #include <cstdio>
 #include <deque>
 #include <string>
+#include <map>
 #include <vector>
 
 namespace features {
@@ -28,6 +32,11 @@ bool IsAvailable(const Feature& f) { return !f.available || f.available(); }
 Feature& Add(Feature f) {
     f.defaultHotkey = f.hotkey;
     g_storage.push_back(std::move(f));
+#ifdef RE5TP_PUBLIC
+    // The public release has no research options (user, 2026-11-12): kept out of the list, so no tab, no shortcut, no setting, no bridge
+    // command reaches them (the code that registered them still gets its reference).
+    if (g_storage.back().category == "Diagnostic") return g_storage.back();
+#endif
     g_list.push_back(&g_storage.back());
     return g_storage.back();
 }
@@ -154,6 +163,13 @@ void RestoreAll() {
     }
 }
 
+namespace {
+std::atomic<int> g_shortcutPlayer{ 0 };
+int (*g_deviceOwner)(bool padKey) = nullptr;
+}  // namespace
+int ShortcutPlayer() { return g_shortcutPlayer.load(std::memory_order_relaxed); }
+void SetShortcutDeviceOwner(int (*owner)(bool padKey)) { g_deviceOwner = owner; }
+
 bool Trigger(Feature& f) {
     if (f.kind == Kind::Choice) return Choose(f, (static_cast<int>(f.value) + 1) % static_cast<int>(f.choices.size()));
     if (f.kind == Kind::Toggle) return SetEnabled(f, !f.enabled);
@@ -265,12 +281,72 @@ std::vector<std::function<void()>> g_frameTasks;
 void OnFrame(std::function<void()> task) { g_frameTasks.push_back(std::move(task)); }
 void OnFrameFirst(std::function<void()> task) { g_frameTasks.insert(g_frameTasks.begin(), std::move(task)); }
 
-std::vector<std::function<void()>> g_hudDrawers;
+struct HudDrawer {
+    HudKind kind;
+    std::function<void()> draw;
+    bool perPlayer = false;
+};
+std::vector<HudDrawer> g_hudDrawers;
 
-void OnHud(std::function<void()> draw) { g_hudDrawers.push_back(std::move(draw)); }
+void OnHud(std::function<void()> draw) { g_hudDrawers.push_back({ HudKind::Always, std::move(draw) }); }
+void OnHud(HudKind kind, std::function<void()> draw) { g_hudDrawers.push_back({ kind, std::move(draw) }); }
+void OnHudPerPlayer(HudKind kind, std::function<void()> draw) { g_hudDrawers.push_back({ kind, std::move(draw), true }); }
+std::atomic<int> g_promptPlayer{ 0 };
+int PromptPlayer() { return g_promptPlayer.load(std::memory_order_relaxed); }
+bool (*g_hudPart)(int who, float& x, float& y, float& w, float& h) = nullptr;
+void SetHudParts(bool (*part)(int who, float& x, float& y, float& w, float& h)) { g_hudPart = part; }
+
+// A Prompt drawer in the split screen: drawn for the whole screen, its new vertices of the foreground list moved into the player's part
+// (scaled by the part's smaller ratio, centred on it).
+void DrawPromptIn(const std::function<void()>& draw, int who, float x, float y, float w, float h) {
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    const int start = dl->VtxBuffer.Size;
+    g_promptPlayer = who;
+    draw();
+    g_promptPlayer = 0;
+    const ImVec2 screen = ImGui::GetIO().DisplaySize;
+    if (screen.x < 1.0f || screen.y < 1.0f) return;
+    const float s = std::min(w / screen.x, h / screen.y);
+    for (int i = start; i < dl->VtxBuffer.Size; ++i) {
+        ImVec2& p = dl->VtxBuffer[i].pos;
+        p.x = x + w * 0.5f + (p.x - screen.x * 0.5f) * s;
+        p.y = y + h * 0.5f + (p.y - screen.y * 0.5f) * s;
+    }
+}
+
+std::atomic<bool> g_hudSuppressed{ false };
+void SuppressTrainerHud(bool on) { g_hudSuppressed.store(on, std::memory_order_relaxed); }
+
+// Player 1 aboard a vehicle (user, 2026-11-22: "on the truck remove the trainer's HUD, the stamina and the sheath's weapon icon: I want
+// them on foot only; maybe the same on the boat"): not on foot (P+0x364 != 0x101) and carried by a parent (P+0x18: the truck's turret,
+// the airboat) - a jump or a climb has its context 1 too but no parent.
+bool Player1Aboard() {
+    const uintptr_t p = actors::InGame() ? actors::Player(0) : 0;
+    uintptr_t parent = 0;
+    return p && !actors::OnFoot(p) && mem::Read(p + 0x18, parent) && parent;
+}
 
 void DrawHud() {
-    for (auto& draw : g_hudDrawers) draw();
+    static Feature* hud = Find("display.hud_hide");
+    static Feature* prompts = Find("display.prompts_hide");
+    static Feature* crosshair = Find("display.crosshair_hide");
+    const bool suppressed = g_hudSuppressed.load(std::memory_order_relaxed);
+    const bool aboard = Player1Aboard();
+    float px = 0.0f, py = 0.0f, pw = 0.0f, ph = 0.0f;
+    const bool split = g_hudPart && g_hudPart(0, px, py, pw, ph);
+    for (auto& [kind, draw, perPlayer] : g_hudDrawers) {
+        if ((kind == HudKind::Hud && hud && hud->enabled) || (kind == HudKind::Prompt && prompts && prompts->enabled) ||
+            (kind == HudKind::Crosshair && crosshair && crosshair->enabled) ||
+            (suppressed && (kind == HudKind::Hud || kind == HudKind::Prompt || kind == HudKind::Crosshair)) ||
+            (aboard && kind == HudKind::Hud))
+            continue;
+        if (kind == HudKind::Prompt && split) {
+            for (int who = 0; who < (perPlayer ? 2 : 1); ++who)
+                if (g_hudPart(who, px, py, pw, ph)) DrawPromptIn(draw, who, px, py, pw, ph);
+            continue;
+        }
+        draw();
+    }
 }
 
 bool HasSlider(const Feature& f) { return f.kind != Kind::Choice && f.valueMax > f.valueMin; }
@@ -299,6 +375,7 @@ void StepValue(Feature& f, int direction) {
 // A pad button bound with a key to hold belongs to the trainer while that key is down (user, 2026-10-23: d-pad melee
 // moves with LB held, the game also took the d-pad as its item keys and changed the weapon), and until it is released.
 void HideHeldPadShortcuts() {
+    const hotkeys::AllDevices every;  // the pad's keys whoever plays it
     static uint32_t latched = 0;
     uint32_t hide = 0, down = 0;
     const auto bit = [](uint16_t key) -> uint32_t {
@@ -316,6 +393,7 @@ void HideHeldPadShortcuts() {
 }
 
 std::atomic<bool> g_stopping{ false };
+bool Stopping() { return g_stopping.load(); }
 void RequestStop() { g_stopping = true; }
 
 void Frame() {
@@ -324,16 +402,43 @@ void Frame() {
     HideHeldPadShortcuts();
     // A binding with a held key wins over the same key alone: with "C" on one option and "Maj + C" on another, Maj + C
     // only runs the second one.
+    // Every device: the shortcut goes to its device's player below (local co-op).
     std::vector<uint16_t> specific;
-    for (Feature* f : g_list)
-        for (const hotkeys::Binding* b : { &f->hotkey, &f->hotkey2, &f->hotkeyUp, &f->hotkeyDown })
-            if (b->hold && hotkeys::Pressed(*b)) specific.push_back(b->key);
+    {
+        const hotkeys::AllDevices every;
+        for (Feature* f : g_list)
+            for (const hotkeys::Binding* b : { &f->hotkey, &f->hotkey2, &f->hotkeyUp, &f->hotkeyDown })
+                if (b->hold && hotkeys::Pressed(*b)) specific.push_back(b->key);
+    }
     const auto fires = [&specific](const hotkeys::Binding& b) {
+        const hotkeys::AllDevices every;
         return hotkeys::Pressed(b) && (b.hold || std::find(specific.begin(), specific.end(), b.key) == specific.end());
     };
     for (Feature* f : g_list) {
         if (hotkeys::MenuOpen()) break;  // no shortcut while the menu is open (digits typed into a slider's box)
-        if (!f->holdKey && (fires(f->hotkey) || fires(f->hotkey2)) && !(f->hotkeyIgnored && f->hotkeyIgnored())) Trigger(*f);
+        const hotkeys::Binding* fired = f->holdKey ? nullptr : fires(f->hotkey) ? &f->hotkey : fires(f->hotkey2) ? &f->hotkey2 : nullptr;
+        if (fired) {
+            // Its device's player (local co-op: 0 / 1, -1 without a person playing player 2 here - every device is player 1's): an action
+            // not made for player 2 yet does nothing from player 2's device. A player's own option (its id ends with _p1 / _p2) only from that
+            // player's device (user, 2026-11-20: "Main inversée — Joueur 1" on a keyboard key flipped Chris, played on the pad, while the
+            // keyboard is Sheva's: "it must stop affecting Chris, not flip Sheva's camera instead - that would not be logical").
+            const int owner = g_deviceOwner ? g_deviceOwner(fired->key >= hotkeys::kPadFirst) : -1;
+            const int who = owner > 0 ? owner : 0;
+            const bool ends1 = f->id.size() > 3 && f->id.compare(f->id.size() - 3, 3, "_p1") == 0;
+            const bool ends2 = f->id.size() > 3 && f->id.compare(f->id.size() - 3, 3, "_p2") == 0;
+            static std::string told;
+            if (owner >= 0 && ((ends1 && who != 0) || (ends2 && who != 1))) {
+                if (told != f->id) LOG("shortcut %s from player %d's device: another player's option, ignored", f->id.c_str(), who + 1);
+                told = f->id;
+            } else if (who != 0 && f->kind == Kind::Action && !f->anyPlayer) {
+                if (told != f->id) LOG("shortcut %s from player 2's device: not for player 2 yet, ignored", f->id.c_str());
+                told = f->id;
+            } else {
+                g_shortcutPlayer = who;
+                if (!(f->hotkeyIgnored && f->hotkeyIgnored())) Trigger(*f);
+                g_shortcutPlayer = 0;
+            }
+        }
         if (HasSlider(*f)) {
             if (fires(f->hotkeyUp)) StepValue(*f, 1);
             if (fires(f->hotkeyDown)) StepValue(*f, -1);
@@ -346,18 +451,32 @@ void Frame() {
     const ULONGLONG now = GetTickCount64();
     if (now >= g_nextRetry) {
         g_nextRetry = now + 1000;
+        // Each try timed (user, 2026-11-21: "the game stutters" - a 170 ms freeze every second exactly, research/ndesu/frametimes.py):
+        // a try over 20 ms logged, once a minute per option.
+        static std::map<std::string, ULONGLONG> slowTold;
         for (Feature* f : g_list) {
             if (g_stopping.load()) break;
+            const ULONGLONG before = GetTickCount64();
             // A toggle without set (a tick alone) is applied as it is (2026-10-24: melee.no_hand_shake stayed off).
             if (f->kind == Kind::Toggle && f->wanted && !f->enabled && IsAvailable(*f) && (!f->set || f->set(true))) {
                 f->enabled = true;
-                LOG("feature %s re-applied", f->id.c_str());
+                // A per-character copy ("<id>@<character>", per_character.cpp) only keeps its state: ~2000 lines at each load.
+                if (f->id.find('@') == std::string::npos) LOG("feature %s re-applied", f->id.c_str());
             }
             const int want = static_cast<int>(f->value);
             if (f->kind == Kind::Choice && want != f->applied && IsAvailable(*f) && f->choose && f->choose(want)) {
                 f->applied = want;
                 f->lastError.clear();
-                LOG("choice %s re-applied (%d)", f->id.c_str(), want);
+                if (f->id.find('@') == std::string::npos) LOG("choice %s re-applied (%d)", f->id.c_str(), want);
+            }
+            const ULONGLONG took = GetTickCount64() - before;
+            if (took > 20) {
+                ULONGLONG& told = slowTold[f->id];
+                if (!told || GetTickCount64() - told > 60000) {
+                    told = GetTickCount64();
+                    LOG("retry: %s took %llu ms (wanted %d, enabled %d, value %d, applied %d)", f->id.c_str(), took, f->wanted ? 1 : 0,
+                        f->enabled ? 1 : 0, want, f->applied);
+                }
             }
         }
     }

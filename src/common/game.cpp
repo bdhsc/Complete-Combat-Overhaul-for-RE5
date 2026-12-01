@@ -70,7 +70,7 @@ uintptr_t CurrentPlayer() {
 
 bool PlayerOnFoot() {
     uintptr_t player = CurrentPlayer();
-    uint32_t context = 0;
+    uint16_t context = 0;  // 16 bits: the next two belong to something else (actors.cpp OnFoot)
     if (!player || !mem::Read(player + off::PlayerVehicleContext, context)) return false;
     return context == 0x101;
 }

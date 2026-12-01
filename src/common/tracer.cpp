@@ -74,9 +74,11 @@ LONG CALLBACK Handler(EXCEPTION_POINTERS* info) {
         std::memcpy(key.regs, r, sizeof(r));
         ctx->EFlags |= 0x10000;  // resume flag: run the instruction instead of breaking on it again
     } else if (OnStack(ctx->Ebp)) {
-        const uint32_t* frame = reinterpret_cast<const uint32_t*>(ctx->Ebp);
-        key.caller = frame[1];
-        if (OnStack(frame[0])) key.caller2 = reinterpret_cast<const uint32_t*>(frame[0])[1];
+        // Guarded reads (2026-11-18: a read breakpoint on an item name's table entry crashed the game at once in this handler, on
+        // [ebp + 4] of a frame that passed OnStack).
+        key.caller = ReadGuarded(ctx->Ebp + 4);
+        const uint32_t up = ReadGuarded(ctx->Ebp);
+        if (up != 0xDEADBEEF && OnStack(up)) key.caller2 = ReadGuarded(up + 4);
     }
     {
         std::lock_guard lock(g_lock);

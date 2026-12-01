@@ -4,7 +4,9 @@
 #include "common/log.hpp"
 
 #include <windows.h>
+#include <algorithm>
 #include <string>
+#include <vector>
 
 namespace settings {
 namespace {
@@ -35,7 +37,47 @@ void Set(const wchar_t* section, const std::string& key, const std::string& valu
 
 Ui& UiSettings() { return g_ui; }
 
+void InstallDefaults() {
+    const std::wstring dir = logx::DataDir() + L"\\defaults\\";
+    WIN32_FIND_DATAW found{};
+    HANDLE find = FindFirstFileW((dir + L"*").c_str(), &found);
+    if (find == INVALID_HANDLE_VALUE) return;
+    int copied = 0;
+    do {
+        if (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+        const std::wstring target = logx::DataDir() + L"\\" + found.cFileName;
+        if (GetFileAttributesW(target.c_str()) != INVALID_FILE_ATTRIBUTES) continue;  // the user's own file stays
+        if (CopyFileW((dir + found.cFileName).c_str(), target.c_str(), TRUE)) ++copied;
+    } while (FindNextFileW(find, &found));
+    FindClose(find);
+    if (copied) LOG("settings: %d default file(s) installed from DataDir\\defaults", copied);
+}
+
+void Backup(const char* why) {
+    const std::wstring dir = logx::DataDir() + L"\\backups";
+    CreateDirectoryW(dir.c_str(), nullptr);
+    SYSTEMTIME t{};
+    GetLocalTime(&t);
+    wchar_t name[128]{};
+    swprintf_s(name, L"\\settings_%04u-%02u-%02u_%02u%02u%02u_%hs.ini", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, why);
+    if (!CopyFileW(Path().c_str(), (dir + name).c_str(), FALSE)) return;
+    // The oldest beyond 40 deleted (the names sort by date).
+    std::vector<std::wstring> files;
+    WIN32_FIND_DATAW found{};
+    HANDLE find = FindFirstFileW((dir + L"\\settings_*.ini").c_str(), &found);
+    if (find != INVALID_HANDLE_VALUE) {
+        do {
+            if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) files.push_back(found.cFileName);
+        } while (FindNextFileW(find, &found));
+        FindClose(find);
+    }
+    std::sort(files.begin(), files.end());
+    for (size_t i = 0; i + 40 < files.size(); ++i) DeleteFileW((dir + L"\\" + files[i]).c_str());
+    LOG("settings: copied to backups%ls", name);
+}
+
 void Load() {
+    Backup("start");
     g_ui.menuKey = hotkeys::Parse(Get(L"ui", "menu_key", hotkeys::Serialize(g_ui.menuKey).c_str()));
     if (!g_ui.menuKey.IsBound()) g_ui.menuKey = hotkeys::Binding{ 0x2D };
     g_ui.x = static_cast<float>(atof(Get(L"ui", "x", "60").c_str()));
@@ -58,6 +100,7 @@ void Load() {
             f->hotkeyDown = hotkeys::Parse(Get(L"hotkeys", f->id + ".minus", "none"));
         }
         if (f->kind == features::Kind::Toggle) f->wanted = Get(L"enabled", f->id, f->defaultOn ? "1" : "0") == "1";
+        if (f->subLabel) f->sub = Get(L"values", f->id + ".sub", f->sub ? "1" : "0") == "1";
         if (f->valueMax > f->valueMin) {
             char def[32];
             sprintf_s(def, "%g", f->value);
@@ -82,6 +125,7 @@ void SaveFeature(const features::Feature& f) {
         Set(L"hotkeys", f.id + ".minus", hotkeys::Serialize(f.hotkeyDown));
     }
     if (f.kind == features::Kind::Toggle) Set(L"enabled", f.id, f.wanted ? "1" : "0");
+    if (f.subLabel) Set(L"values", f.id + ".sub", f.sub ? "1" : "0");
     if (f.valueMax > f.valueMin || f.color) {
         char buf[32];
         sprintf_s(buf, f.color ? "%.0f" : "%g", f.value);

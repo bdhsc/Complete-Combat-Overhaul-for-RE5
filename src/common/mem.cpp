@@ -25,20 +25,43 @@ bool RangeFits(const void* address, size_t size, const MEMORY_BASIC_INFORMATION&
 }
 }
 
+// re5dx9.exe's layout from its PE headers, read once (the image never moves): its size and its executable sections. IsGameCode and
+// InImage were a VirtualQuery each (a system call): called hundreds of times a frame (ClassName on every unit looked at), they took about
+// 40 % of the game thread (sampled 2026-11-23: the fight on foot against the Ndesu at 46 FPS, 150+ on its turret).
+namespace {
+struct ImageLayout {
+    uintptr_t size = 0;
+    int count = 0;
+    uintptr_t code[16][2] = {};  // executable sections, [rva, rva end)
+};
+const ImageLayout& Layout() {
+    static const ImageLayout layout = [] {
+        ImageLayout l;
+        auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(Base());
+        auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS32*>(Base() + dos->e_lfanew);
+        l.size = nt->OptionalHeader.SizeOfImage;
+        auto* section = IMAGE_FIRST_SECTION(nt);
+        for (unsigned i = 0; i < nt->FileHeader.NumberOfSections && l.count < 16; ++i) {
+            if (!(section[i].Characteristics & IMAGE_SCN_MEM_EXECUTE)) continue;
+            l.code[l.count][0] = section[i].VirtualAddress;
+            l.code[l.count][1] = section[i].VirtualAddress + section[i].Misc.VirtualSize;
+            ++l.count;
+        }
+        return l;
+    }();
+    return layout;
+}
+}  // namespace
+
 // "Game code" = inside an executable section of re5dx9.exe according to its PE headers. The current
 // page protection is not used: other tools (the Ultimate Trainer) leave code pages as PAGE_READWRITE.
 bool IsGameCode(const void* address, size_t size) {
-    MEMORY_BASIC_INFORMATION info{};
-    if (!QueryCommitted(address, info) || info.Type != MEM_IMAGE || info.AllocationBase != Base()) return false;
-    if (!RangeFits(address, size, info)) return false;
-    auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(Base());
-    auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS32*>(Base() + dos->e_lfanew);
-    auto* section = IMAGE_FIRST_SECTION(nt);
-    const uintptr_t rva = reinterpret_cast<uintptr_t>(address) - reinterpret_cast<uintptr_t>(Base());
-    for (unsigned i = 0; i < nt->FileHeader.NumberOfSections; ++i) {
-        if (!(section[i].Characteristics & IMAGE_SCN_MEM_EXECUTE)) continue;
-        if (rva >= section[i].VirtualAddress && rva + size <= section[i].VirtualAddress + section[i].Misc.VirtualSize) return true;
-    }
+    const uintptr_t a = reinterpret_cast<uintptr_t>(address), base = reinterpret_cast<uintptr_t>(Base());
+    if (!address || a < base) return false;
+    const uintptr_t rva = a - base;
+    const ImageLayout& l = Layout();
+    for (int i = 0; i < l.count; ++i)
+        if (rva >= l.code[i][0] && rva + size <= l.code[i][1] && rva + size >= rva) return true;
     return false;
 }
 
@@ -157,8 +180,10 @@ uint8_t* Patch::Address() const { return address_ ? address_ : Rva(rva_); }
 namespace {
 // Patches may target code or read-only data of re5dx9.exe (e.g. resource path strings).
 bool InImage(const void* address, size_t size) {
-    MEMORY_BASIC_INFORMATION info{};
-    return IsReadable(address, size) && VirtualQuery(address, &info, sizeof(info)) && info.AllocationBase == Base();
+    const uintptr_t a = reinterpret_cast<uintptr_t>(address), base = reinterpret_cast<uintptr_t>(Base());
+    if (!address || a < base) return false;
+    const uintptr_t rva = a - base;
+    return rva + size >= rva && rva + size <= Layout().size;  // the whole image is mapped (a patch site: its code)
 }
 }
 
